@@ -39,6 +39,7 @@ class ScenarioType(str, Enum):
     JAYWALKING = "jaywalking"
     RIGHT_TURN_VIOLATION = "right_turn_violation"
     ILLEGAL_PARKING = "illegal_parking"
+    PEDESTRIAN_WAITING = "pedestrian_waiting"
     COMPOUND = "compound"
 
 
@@ -232,6 +233,9 @@ class IntersectionScenario:
                 for v in got:
                     v.target_speed_kph = round(rng.uniform(*p["speed_kph"]), 1)
                     v.behavior = {"type": "speeding", "speed_kph": v.target_speed_kph}
+            elif kind == "no_yield_to_waiting_pedestrian":
+                deferred["no_yield_to_waiting_pedestrian"] = k
+                continue
             elif kind == "no_yield_to_pedestrian":
                 # 최종 속도(정지 가능/보호구역 제한 적용 후)로 도착 시각을 계산해야 하므로 보행자 생성은 뒤로 미룬다.
                 deferred["no_yield_to_pedestrian"] = k
@@ -267,6 +271,29 @@ class IntersectionScenario:
         if done < k:
             notes.append(f"behavior no_yield_to_pedestrian: 요청 {k}대 중 {done}대만 배정 (원인: {dict(fails)})")
 
+    def _assign_waiting_conflicts(self, k, vehicles, peds, green_arms, rng, notes):
+        """no_yield_to_waiting_pedestrian: 녹색 접근로 차량 중 경로가 횡단보도 줄무늬를 지나가는 차량마다, 그 횡단보도 끝에서 대기하는 보행자를 만든다.
+        보행자는 차량이 횡단보도를 벗어난 뒤에야 건너기 시작한다(차량이 지나가는 동안 계속 대기 = 양보받지 못한 횡단 대기 보행자)."""
+        ycfg = self.cfg["pedestrians"]["yield_conflict"]
+        fps = [v.footprint for v in vehicles]
+        free = [v for v in vehicles if v.behavior is None and v.entry_arm in green_arms]
+        rng.shuffle(free)
+        fails: Counter = Counter()
+        done = 0
+        for v in free:
+            if done >= k:
+                break
+            ped = self.peds.waiting_conflict_pedestrian(v, fps, peds, rng, ycfg, fails)
+            if ped is None:
+                continue
+            ped.ped_id = f"ped_{len(peds):02d}"
+            peds.append(ped)
+            v.behavior = {"type": "no_yield_to_waiting_pedestrian", "ped_id": ped.ped_id, "crosswalk_id": ped.crosswalk_id,
+                          "single_crosswalk_id": ped.single_crosswalk_id}
+            done += 1
+        if done < k:
+            notes.append(f"behavior no_yield_to_waiting_pedestrian: 요청 {k}대 중 {done}대만 배정 (원인: {dict(fails)})")
+
     def generate(self, scenario_type: str | ScenarioType = "normal", seed: int | None = None,
                  vehicle_count: int | None = None, crosswalk_peds: int | None = None,
                  jaywalk_peds: int | None = None) -> ScenarioPlan:
@@ -277,11 +304,20 @@ class IntersectionScenario:
         n_veh = vehicle_count if vehicle_count is not None else counts.randint(*preset["vehicles"]["count"])
         n_cw = crosswalk_peds if crosswalk_peds is not None else counts.randint(*preset["pedestrians"]["crosswalk"])
         n_jw = jaywalk_peds if jaywalk_peds is not None else counts.randint(*preset["pedestrians"]["jaywalk"])
+        n_wt = counts.randint(*preset["pedestrians"].get("waiting", [0, 0]))
 
         vehicles, vdiag = self.vehicles.spawn(
             n_veh, _rng(seed, "vehicles"), tuple(preset["vehicles"]["target_speed_kph"]),
             preset["vehicles"]["maneuver_weights"])
         peds, pdiag = self.peds.spawn(n_cw, n_jw, _rng(seed, "pedestrians"), [v.footprint for v in vehicles])
+        if n_wt:                                        # 독립 대기 보행자: 별도 난수열이라 기존 유형의 계획은 달라지지 않는다
+            wp, wdiag = self.peds.spawn_waiting(n_wt, _rng(seed, "waiting"), [v.footprint for v in vehicles], peds)
+            for p in wp:
+                p.ped_id = f"ped_{len(peds):02d}"
+                peds.append(p)
+            pdiag["requested"]["waiting"], pdiag["placed"]["waiting"] = n_wt, wdiag["placed"]
+            for k2, n2 in wdiag["fail_reasons"].items():
+                pdiag["fail_reasons"][k2] = pdiag["fail_reasons"].get(k2, 0) + n2
         signals, green = self._signal_plan(preset["signal"]["policy"], _rng(seed, "signals"))
         notes: list[str] = []
         deferred = self._assign_behaviors(preset.get("behavior"), vehicles, peds, green, _rng(seed, "behavior"), notes)
@@ -291,6 +327,10 @@ class IntersectionScenario:
         if deferred.get("no_yield_to_pedestrian"):        # 최종 차량 속도가 정해진 뒤에 보행자 타이밍을 계산
             self._assign_yield_conflicts(deferred["no_yield_to_pedestrian"], vehicles, peds, green,
                                          _rng(seed, "yield"), notes)
+
+        if deferred.get("no_yield_to_waiting_pedestrian"):
+            self._assign_waiting_conflicts(deferred["no_yield_to_waiting_pedestrian"], vehicles, peds, green,
+                                           _rng(seed, "waiting_yield"), notes)
 
         parked, kdiag = [], {}
         pk = preset.get("parking")
@@ -306,7 +346,7 @@ class IntersectionScenario:
         warns = list(self.imap.warnings) + notes
         if vdiag["placed"] < n_veh:
             warns.append(f"차량 {n_veh}대 요청, {vdiag['placed']}대만 배치 (원인: {vdiag['fail_reasons']})")
-        for kind, want in (("crosswalk", n_cw), ("jaywalk", n_jw)):
+        for kind, want in (("crosswalk", n_cw), ("jaywalk", n_jw), ("waiting", n_wt)):
             if pdiag["placed"].get(kind, 0) < want:
                 warns.append(f"보행자({kind}) {want}명 요청, {pdiag['placed'].get(kind, 0)}명만 배치 "
                              f"(원인: {pdiag['fail_reasons']})")
@@ -315,7 +355,8 @@ class IntersectionScenario:
             intersection=self.imap.name, vehicles=[asdict(v) for v in vehicles],
             pedestrians=[asdict(p) for p in peds], signals=signals,
             diagnostics={"vehicles": vdiag, "pedestrians": pdiag, "parking": kdiag, "green_arms": sorted(green),
-                         "requested": {"vehicles": n_veh, "crosswalk_peds": n_cw, "jaywalk_peds": n_jw}},
+                         "requested": {"vehicles": n_veh, "crosswalk_peds": n_cw, "jaywalk_peds": n_jw,
+                                                                    "waiting_peds": n_wt}},
             warnings=warns, parked=parked)
         return plan
 
@@ -397,6 +438,8 @@ class IntersectionScenario:
                 from matplotlib.path import Path as _P
                 if not (_P(poly).contains_point(a) and _P(poly).contains_point(b)):
                     issues.append(f"{pid}: 횡단보도 줄무늬 폴리곤 밖")
+            elif p["kind"] == "waiting":
+                issues.extend(self._validate_waiting(plan, p, a, b))
             else:
                 if im.drivable is None or not im.drivable.contains(np.vstack([a, b])).all():
                     issues.append(f"{pid}: 무단횡단 시작/끝이 주행가능 영역 밖")
@@ -412,6 +455,57 @@ class IntersectionScenario:
             if p["speed_mps"] <= 0 or p["start_delay_s"] < 0:
                 issues.append(f"{pid}: 속도/지연 값 이상")
         return issues
+
+    def _validate_waiting(self, plan: ScenarioPlan, p: dict, a, b) -> list[str]:
+        """대기 보행자: 대기 위치는 도로 밖(연석 쪽)이고 횡단보도 가까이에 있으며, 횡단 경로는 줄무늬를 지나 끝점이 줄무늬 안이다.
+        차량 충돌형은 보행자가 차량이 횡단보도를 완전히 벗어난 뒤에 건너기 시작하는지를 차량 경로로 다시 계산해 확인한다."""
+        from matplotlib.path import Path as _P
+        from .pedestrian_spawner import route_polyline
+        im, pc = self.imap, self.cfg["pedestrians"]
+        wc = pc["waiting"]
+        pid, out = p["ped_id"], []
+        wi = p.get("waiting") or {}
+        poly = im.crosswalks[p["crosswalk_id"]].stripes[p["single_crosswalk_id"]]
+        if im.drivable is None or im.drivable.contains(a[None, :]).any():
+            out.append(f"{pid}: 대기 위치가 도로(주행가능 영역) 위")
+        if geo.point_polygon_dist(a, poly) > float(wc["max_dist_to_crosswalk_m"]) + 1e-6:
+            out.append(f"{pid}: 대기 위치가 횡단보도에서 너무 멂")
+        s0 = np.asarray(wi.get("crossing_start_xy", a), float)
+        if not (_P(poly).contains_point(s0) and _P(poly).contains_point(b)):
+            out.append(f"{pid}: 횡단 시작/끝점이 줄무늬 밖")
+        if geo.point_segment_dist(s0, a, b) > 0.05 if hasattr(geo, "point_segment_dist") else False:
+            out.append(f"{pid}: 대기 위치-횡단 시작점-끝점이 한 직선이 아님")
+        for q in plan.pedestrians:
+            if q["ped_id"] != pid and np.hypot(*(a - np.asarray(q["start"][:2]))) < float(wc["min_separation_m"]) - 1e-6:
+                out.append(f"{pid}: {q['ped_id']} 와 대기 위치 간격 부족 (MORAI 가 근접 spawn 을 거부)")
+        if p["wait_s"] <= 0 or abs(p["start_delay_s"] + p["wait_s"] - wi.get("t_walk_start_s", -1)) > 0.02:
+            out.append(f"{pid}: 대기 시간/건너기 시작 시각 기록 불일치")
+        if wi.get("t_walk_start_s", 0) > float(wc["max_walk_start_s"]) + 1e-6:
+            out.append(f"{pid}: 건너기 시작이 너무 늦음")
+        if p.get("target_vehicle"):
+            v = next((x for x in plan.vehicles if x["vehicle_id"] == p["target_vehicle"]), None)
+            if v is None or (v.get("behavior") or {}).get("type") != "no_yield_to_waiting_pedestrian":
+                out.append(f"{pid}: 목표 차량/행동 기록 불일치")
+            else:
+                poly_r, cum = route_polyline(im, v["route_links"])
+                arcs = np.arange(0.0, cum[-1], 0.1)
+                xy = np.stack([np.interp(arcs, cum, poly_r[:, 0]), np.interp(arcs, cum, poly_r[:, 1])], 1)
+                ins = np.flatnonzero(_P(poly).contains_points(xy))
+                ins = ins[arcs[ins] > v["s_m"]]
+                if ins.size == 0:
+                    out.append(f"{pid}: 목표 차량 경로가 이 횡단보도를 지나지 않음")
+                else:
+                    front = v["size_lwh_m"][0] / 2 + v["center_offset_fl_m"][0]
+                    rear = v["size_lwh_m"][0] - front
+                    vv = max(v["target_speed_kph"], 1.0) / 3.6
+                    t_in = (arcs[ins[0]] - front - v["s_m"]) / vv
+                    t_clear = (arcs[ins[-1]] + rear - v["s_m"]) / vv
+                    extra = float(wc["turn_extra_s"]) if v["maneuver"] != "straight" else 0.0
+                    if wi["t_walk_start_s"] < t_clear + float(wc["post_clear_s"]) + extra - 0.05:
+                        out.append(f"{pid}: 차량이 횡단보도를 벗어나기 전에 건너기 시작함")
+                    if p["start_delay_s"] > t_in + 1e-6:
+                        out.append(f"{pid}: 차량이 횡단보도에 닿은 뒤에 등장함 (대기 모습이 안 보임)")
+        return out
 
     # ------------------------------------------------------------------ live (6단계)
     def run_live(self, plan: ScenarioPlan, duration_s: float | None = None, keep_actors: bool = False,

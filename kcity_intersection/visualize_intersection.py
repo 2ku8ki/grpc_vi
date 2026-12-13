@@ -130,7 +130,7 @@ def draw_detail(ax, sc, plan, candidates, lim, show_lanes=True):
             c0 = np.array([v["x"], v["y"]])
             ax.annotate("", xy=c0 + f * 3.2, xytext=c0, arrowprops=dict(arrowstyle="-|>", color="white", lw=1.2), zorder=12)
             tag = {"straight": "S", "left": "L", "right": "R"}[v["maneuver"]]
-            b = v.get("behavior") and v["behavior"]["type"].replace("no_yield_to_pedestrian", "no_yield").replace("run_red_light", "red_run")
+            b = v.get("behavior") and v["behavior"]["type"].replace("no_yield_to_waiting_pedestrian", "no_yield_wait").replace("no_yield_to_pedestrian", "no_yield").replace("run_red_light", "red_run")
             ax.text(fp[:, 0].mean(), fp[:, 1].mean() - 2.2, f"{v['vehicle_id'][-2:]}{tag}" + (f"\n{b}" if b else ""),
                     fontsize=6.5, color="#0a2a73", ha="center", va="top", zorder=13,
                     bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.8))
@@ -140,7 +140,8 @@ def draw_detail(ax, sc, plan, candidates, lim, show_lanes=True):
                         arrowprops=dict(arrowstyle="-|>", color=ORANGE, lw=2.0,
                                         ls="-" if p["kind"] == "crosswalk" else (0, (3, 2))))
             ax.scatter([a[0]], [a[1]], s=55, c=ORANGE, edgecolors="black", linewidths=0.8, zorder=14)
-            ax.text(a[0], a[1] + 1.1, f"{p['ped_id'][-2:]}{'C' if p['kind'] == 'crosswalk' else 'J'}", fontsize=7,
+            tag_p = {"crosswalk": "C", "waiting": f"W{p.get('wait_s', 0):.0f}s"}.get(p["kind"], "J")      # W<초> = 대기 시간
+            ax.text(a[0], a[1] + 1.1, f"{p['ped_id'][-2:]}{tag_p}", fontsize=7,
                     color="#8a4b00", ha="center", zorder=14, fontweight="bold")
     ax.set_xlim(lim[0], lim[1]); ax.set_ylim(lim[2], lim[3])
     ax.set_aspect("equal"); ax.grid(alpha=0.2)

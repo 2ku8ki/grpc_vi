@@ -373,10 +373,14 @@ class LiveRunner:
                "yaw_deg": math.degrees(math.atan2(dy, dx)), "_dir": (dx / plan_len, dy / plan_len), "_len": length, "exit_extension_m": ext,
                "_start": (sx, sy), "_z": sz, "_v_mps": float(p["speed_mps"]), "stopped_t_s": None,
                "walk_cmd_accepted": None, "locomotion": None}
+        waiting = p["kind"] == "waiting"             # 대기 보행자: 서 있다가 wait_s 뒤에 걷기 시작 (spawn 은 정지 상태)
+        rec.update(_kph=kph, _wait_s=float(p.get("wait_s") or 0.0) if waiting else 0.0)
+        if waiting:
+            rec["wait_s_planned"] = rec["_wait_s"]
         tf = self.grpc.make_transform(sx, sy, sz, rec["yaw_deg"])
         ped = self.grpc.spawn_pedestrian(
-            transform=tf, model_name=p["model"], label=pid, velocity=kph,
-            active_dist=0.0, move_dist=length + float(self.lc["ped_move_dist_margin_m"]), start_action=True)
+            transform=tf, model_name=p["model"], label=pid, velocity=0.0 if waiting else kph,
+            active_dist=0.0, move_dist=length + float(self.lc["ped_move_dist_margin_m"]), start_action=not waiting)
         if ped is None:
             self._say(f"{pid}: spawn 실패")
             return rec
@@ -385,7 +389,8 @@ class LiveRunner:
         rec["actor_id"] = str(getter()) if getter else None
         rec["_actor"] = ped
         rec["_rot"] = self.grpc.make_transform(0.0, 0.0, 0.0, rec["yaw_deg"]).rotation
-        rec["walk_cmd_accepted"] = bool(ped.control(rec["_rot"], kph))
+        if not waiting:
+            rec["walk_cmd_accepted"] = bool(ped.control(rec["_rot"], kph))
         return rec
 
     def _step_kinematic_peds(self, prec: dict, rows: dict, t: float):
@@ -401,7 +406,13 @@ class LiveRunner:
         for rec in prec.values():
             if not rec.get("spawned") or rec.get("stopped_t_s") is not None:
                 continue
-            elapsed = t - rec["t_spawned_s"]
+            walk_t0 = rec["t_spawned_s"] + rec.get("_wait_s", 0.0)        # 대기 보행자는 wait_s 동안 제자리 (이동/자체보행 판정 모두 건너뜀)
+            if t < walk_t0:
+                continue
+            if rec.get("_wait_s") and "t_walk_started_s" not in rec:
+                rec["t_walk_started_s"] = round(t, 2)
+                rec["walk_cmd_accepted"] = bool(rec["_actor"].control(rec["_rot"], rec["_kph"]))
+            elapsed = t - walk_t0
             row = rows.get(rec.get("actor_id") or "")
             ux, uy = rec["_dir"]
             if rec.get("locomotion") is None:
@@ -420,7 +431,7 @@ class LiveRunner:
             if rec.get("locomotion") != "kinematic_set_transform":
                 continue
             if "_k_t0" not in rec:
-                rec["_k_t0"] = rec["t_spawned_s"]        # 전환 지연 때문에 계획 타이밍(횡단보도 도착 시각)이 밀리지 않도록 spawn 시각 기준
+                rec["_k_t0"] = walk_t0                    # 전환 지연 때문에 계획 타이밍(횡단보도 도착 시각)이 밀리지 않도록 spawn 시각 기준
             s = min(rec["_len"], rec["_v_mps"] * (t - rec["_k_t0"]))
             tf = self.grpc.make_transform(rec["_start"][0] + ux * s, rec["_start"][1] + uy * s,
                                           float(self.lc.get("ped_kinematic_z_m", 0.0)), rec["yaw_deg"])
@@ -503,6 +514,8 @@ class LiveRunner:
             t0 = self._clock()
             pending = sorted(plan["pedestrians"], key=lambda p: p["start_delay_s"])
             step_s = min(float(self.lc.get("ped_step_s", 0.05)), poll_s)
+            retry_s, retry_gap_s = float(self.lc.get("ped_spawn_retry_s", 3.0)), float(self.lc.get("ped_spawn_retry_gap_s", 0.3))
+            spawn_first, spawn_tries = {}, {}
             next_poll, rows = 0.0, {}
             while True:
                 t = self._clock() - t0
@@ -510,6 +523,16 @@ class LiveRunner:
                     p = pending.pop(0)
                     rec = self._spawn_ped(p)
                     rec["t_spawned_s"] = round(t, 2)
+                    first = spawn_first.setdefault(p["ped_id"], t)
+                    rec["spawn_attempts"] = spawn_tries[p["ped_id"]] = spawn_tries.get(p["ped_id"], 0) + 1
+                    if not rec["spawned"] and t - first < retry_s:
+                        # MORAI 는 다른 보행자/차량이 가까이 있으면 'Unknown error' 로 spawn 을 거부한다(실측: seed 4 보행자 2.1 m 간격,
+                        # seed 11 지나가는 차량) → 잠시 뒤 다시 시도한다. 늦게 뜬 만큼 그 보행자의 타이밍도 늦어진다(t_spawned_s 에 기록).
+                        pending.append(dict(p, start_delay_s=t + retry_gap_s))
+                        pending.sort(key=lambda q: q["start_delay_s"])
+                        continue
+                    if rec["spawned"] and spawn_tries[p["ped_id"]] > 1:
+                        rec["spawn_delayed_s"] = round(t - first, 2)
                     prec[p["ped_id"]] = rec
                 if t >= next_poll:        # 상태 조회/기록은 poll_s 주기, 보행자 이동 갱신은 더 촘촘한 step_s 주기
                     rows = self._poll()
@@ -630,13 +653,16 @@ class LiveRunner:
             "final_xy": [round(final["x"], 2), round(final["y"], 2)] if final else None,
             "final_dist_to_end_m": None if d_end is None else round(d_end, 2),
             "walked": bool(walked),
+            "wait_s_planned": p.get("wait_s") if p["kind"] == "waiting" else None,
+            "waiting_mode": (p.get("waiting") or {}).get("mode"),
             "despawned_t_s": rec.get("despawned_t_s"),
             "despawn_confirmed": rec.get("despawn_confirmed"),
             "z_first": None if not rows else round(rows[0].get("z", 0.0), 3),
             "z_min": None if not rows else round(min(r.get("z", 0.0) for r in rows), 3),
             "z_drop_m": None if not rows else round(rows[0].get("z", 0.0) - min(r.get("z", 0.0) for r in rows), 3),
+            # 대기 보행자는 연석(인도 -> 차도) 단차가 z 낙차에 섞이므로(실측 0.2~0.3 m) 더 큰 임계값을 쓴다
             "buried_suspect": bool(rows and rows[0].get("z", 0.0) - min(r.get("z", 0.0) for r in rows)
-                                   > float(self.lc.get("ped_buried_drop_m", 0.3))),
+                                   > float(self.lc.get("ped_buried_drop_waiting_m" if p["kind"] == "waiting" else "ped_buried_drop_m", 0.3))),
             "arrived": bool(final and walked and d_end <= float(self.lc["ped_arrive_tol_m"])
                             and not (first_off is not None and first_off > 3.0)),
             "trajectory": self._traj(rows),

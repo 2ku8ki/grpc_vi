@@ -107,7 +107,9 @@ def cmd_plan(a):
               f"v={v['target_speed_kph']}kph beh={beh}")
     for p in plan.pedestrians:
         print(f"  {p['ped_id']} {p['model']:<8} {p['kind']:<9} ({p['start'][0]:.1f},{p['start'][1]:.1f})->"
-              f"({p['end'][0]:.1f},{p['end'][1]:.1f}) v={p['speed_mps']}m/s delay={p['start_delay_s']}s")
+              f"({p['end'][0]:.1f},{p['end'][1]:.1f}) v={p['speed_mps']}m/s delay={p['start_delay_s']}s"
+              + (f" wait={p['wait_s']}s(건너기 시작 {p['waiting']['t_walk_start_s']}s, {p['waiting']['mode']}"
+                 f"{', 대상 ' + p['target_vehicle'] if p.get('target_vehicle') else ''})" if p["kind"] == "waiting" else ""))
     for k in plan.parked:
         z = k["zone"]
         print(f"  {k['vehicle_id']} {k['model']:<24} 주정차({k['parking']}) link={k['spawn_link']} ({k['x']:.1f},{k['y']:.1f}) "
@@ -149,7 +151,8 @@ def cmd_sweep(a):
             vp += len(p.vehicles)
             vr += p.diagnostics["requested"]["vehicles"]
             pp += len(p.pedestrians)
-            pr += p.diagnostics["requested"]["crosswalk_peds"] + p.diagnostics["requested"]["jaywalk_peds"]
+            pr += (p.diagnostics["requested"]["crosswalk_peds"] + p.diagnostics["requested"]["jaywalk_peds"]
+                   + p.diagnostics["requested"].get("waiting_peds", 0))
             if sc.validate(p):
                 fails += 1
             if sc.generate(t, s).sha256() != p.sha256():

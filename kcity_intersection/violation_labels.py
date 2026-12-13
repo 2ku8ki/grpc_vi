@@ -22,6 +22,11 @@ DEFAULTS = {
     "yield_ped_on_crosswalk_margin_m": 1.0,
     "yield_min_vehicle_kph": 5.0,
     "yield_min_ped_kph": 0.5,
+    # 대기 보행자 양보 위반: 횡단보도 줄무늬에서 waiting_zone_m 이내의 대기 위치에 서서(대기 위치에서 waiting_max_move_m 이상
+    # 벗어나지 않음) 건너려는 보행자가 있는데, 차량이 yield_min_vehicle_kph 이상으로 그 횡단보도를 통과하면 위반 (설정 가정).
+    # '서 있음'은 속도 readback(kinematic 보행에서는 0 일 수 있음)이 아니라 위치 변위로 판단한다.
+    "waiting_zone_m": 4.0,
+    "waiting_max_move_m": 0.5,
     "right_turn_stop_kph": 1.0,
     "park_min_stationary_s": 10.0,   # 금지구역에서 이 시간 이상 정지해 있으면 불법주정차 (시뮬 25 s 에 맞춘 설정 가정)     # 적색 우회전 일시정지로 인정하는 속도 (이하로 한 번이라도 섬)
 }
@@ -80,6 +85,37 @@ def _yield_events(v: dict, rows: list, ped_rows: dict, crosswalks: dict, c: dict
     return [seen[k] for k in sorted(seen)]
 
 
+def _waiting_events(v: dict, rows: list, ped_rows: dict, waiting: dict, crosswalks: dict, c: dict) -> list:
+    """차량 외곽이 횡단보도 줄무늬에 겹친 첫 순간마다, 그 횡단보도 가까이 *대기 중*(출발 전)인 보행자가 있으면 위반."""
+    if not rows or not crosswalks or not waiting:
+        return []
+    size, off = v["size_lwh_m"], v["center_offset_fl_m"]
+    yaws = _headings(rows, float(v.get("yaw_deg", 0.0)))
+    seen: dict = {}
+    for r, yaw in zip(rows, yaws):
+        if r["speed_kph"] < c["yield_min_vehicle_kph"]:
+            continue
+        obb = geo.box_corners(r["x"], r["y"], yaw, size[0], size[1], tuple(off))
+        for cid, polys in crosswalks.items():
+            if not any(geo.obb_intersect(obb, q) for q in polys):
+                continue
+            for pid, (sx, sy) in waiting.items():
+                q = ped_rows.get(pid, {}).get(r["t"])
+                if q is None or (cid, pid) in seen:
+                    continue
+                if math.hypot(q["x"] - sx, q["y"] - sy) > c["waiting_max_move_m"]:
+                    continue                                   # 이미 걷기 시작함 (대기 아님)
+                pt = np.array([q["x"], q["y"]])
+                d_cw = min(geo.point_polygon_dist(pt, poly) for poly in polys)
+                if d_cw <= c["waiting_zone_m"]:
+                    seen[(cid, pid)] = {
+                        "type": "ped_waiting_not_yielded", "vehicle_id": v["vehicle_id"], "ped_id": pid, "crosswalk_id": cid,
+                        "t_s": r["t"], "vehicle_speed_kph": round(r["speed_kph"], 1),
+                        "ped_to_vehicle_m": round(float(geo.point_polygon_dist(pt, obb)), 2),
+                        "ped_to_crosswalk_m": round(float(d_cw), 2)}
+    return [seen[k] for k in sorted(seen)]
+
+
 def label_run(plan: dict, samples: dict, vrec: dict, prec: dict, cfg: dict | None = None,
               link_end: dict | None = None, crosswalks: dict | None = None, parking: dict | None = None) -> dict:
     """link_end: {진입 링크 id: (x, y)} — 정지선 위치(진입 노드가 정지선 위, MGeo 로 dist=0 확인).
@@ -91,6 +127,7 @@ def label_run(plan: dict, samples: dict, vrec: dict, prec: dict, cfg: dict | Non
     ped_actor = {pid: str(r.get("actor_id")) for pid, r in prec.items() if r.get("actor_id") is not None}
     actor_ped = {a: pid for pid, a in ped_actor.items()}
     ped_rows = {pid: {r["t"]: r for r in samples.get(pid, [])} for pid in prec}
+    waiting = {p["ped_id"]: (float(p["start"][0]), float(p["start"][1])) for p in plan.get("pedestrians", []) if p.get("kind") == "waiting"}
 
     events: list[dict] = []
     per_vehicle: dict[str, list] = {}
@@ -136,6 +173,7 @@ def label_run(plan: dict, samples: dict, vrec: dict, prec: dict, cfg: dict | Non
             t_hit = next(r["t"] for r in rows if any(actor_ped.get(a) == pid for a in r.get("collisions", [])))
             ev.append({"type": "ped_collision", "vehicle_id": vid, "ped_id": pid, "t_s": t_hit})
         ev.extend(_yield_events(v, rows, ped_rows, crosswalks, c))
+        ev.extend(_waiting_events(v, rows, ped_rows, waiting, crosswalks, c))
         per_vehicle[vid] = ev
         events.extend(ev)
 
@@ -166,13 +204,13 @@ def label_run(plan: dict, samples: dict, vrec: dict, prec: dict, cfg: dict | Non
 
     # 계획 대비 재현 여부 — 'planned' 만 있고 관측이 없으면 reproduced=False (위반을 못 만든 것)
     want = {"speeding": "speeding", "run_red_light": "red_light", "no_yield_to_pedestrian": "ped_yield_violation",
-            "right_turn_red_no_stop": "right_turn_red_no_stop"}
+            "right_turn_red_no_stop": "right_turn_red_no_stop", "no_yield_to_waiting_pedestrian": "ped_waiting_not_yielded"}
     repro = []
     for v in plan["vehicles"]:
         b = (v.get("behavior") or {}).get("type")
         if b in want:
             got = [e for e in per_vehicle[v["vehicle_id"]] if e["type"] == want[b]
-                   or (b == "no_yield_to_pedestrian" and e["type"] == "ped_collision")]
+                   or (b in ("no_yield_to_pedestrian", "no_yield_to_waiting_pedestrian") and e["type"] == "ped_collision")]
             repro.append({"vehicle_id": v["vehicle_id"], "planned": b, "reproduced": bool(got)})
     for k in plan.get("parked", []):
         if (k.get("behavior") or {}).get("type") == "illegal_parking":

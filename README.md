@@ -44,7 +44,21 @@ python -m pytest tests -q                                      # Fake 클라이�
 기본값 `despawn`: 종점에서 정지시킨 뒤 `ped_despawn_dwell_s`(1.0 s) 뒤 제거한다(`Actor.destroy` 는 반환값이 없어 이후 폴링에서 사라졌는지로 `despawn_confirmed` 확인). 라벨은 제거 전 궤적으로 계산하므로 변하지 않는다.
 계획 끝점은 횡단보도 줄무늬의 끝 가장자리(= 도로 가장자리)라 거기서 멈추고 사라지면 영상에서 횡단보도 *위*에서 사라진다(사용자 확인) → `ped_exit_extension_m`(횡단보도 3.0 m, 무단횡단 1.5 m)만큼 같은 방향으로 더 걸어 도로 밖에서 멈추고 제거한다.
 지도 확인: 횡단보도 보행자 61명 전원 +3.0 m 면 drivable 밖(+2.0 m 는 8명이 아직 도로 안). 도착 판정은 계획 끝점 이상 진행했는지로 한다. 연장 구간 지형(연석/인도/풀밭)은 확인하지 못했다 — 영상으로 확인 필요.
-`stand` 로 두면 종점에 계속 세워 둔다. '횡단하려는(대기) 보행자'는 의도적으로 횡단보도 앞에 서 있다가 건너기 시작하는 별도 시나리오로 만들어야 한다(미구현).
+`stand` 로 두면 종점에 계속 세워 둔다. '횡단하려는(대기) 보행자'는 아래 `pedestrian_waiting` 시나리오로 따로 만든다.
+
+## 대기 보행자 시나리오 `pedestrian_waiting`
+
+횡단하려고 횡단보도 앞(연석 쪽)에 *서 있다가* 건너기 시작하는 보행자(`kind="waiting"`). 사용자 지적: 멈춰 있는 보행자는 "건너려는 느낌 + 횡단보도 앞"이어야 한다.
+- **위치:** 횡단보도 줄무늬 한쪽 끝(횡단 시작점)에서 횡단 반대 방향으로 가서 *주행가능 영역 경계를 벗어난 뒤* `curb_margin_m`(0.4 m) 더 나간 점. 도로 위가 아니고(검증), 줄무늬에서 `max_dist_to_crosswalk_m`(5 m) 이내, 차량/다른 보행자와 간격 유지. 경로 = 대기 위치 → 횡단 시작점 → 횡단 끝 → (+3 m 연장) → 제거.
+- **타이밍:** 등장 후 `wait_s` 동안 제자리(MORAI 에는 속도 0 / `start_action=False` 로 spawn, 걷기 명령은 대기가 끝난 뒤), 그 뒤 걷는다. kinematic 이동도 대기 중에는 하지 않는다.
+  - `independent`: 대기 3~8 s 랜덤 (`pedestrians.waiting.wait_s`). 별도 난수열이라 다른 유형의 계획은 달라지지 않는다.
+  - `vehicle_conflict` (`no_yield_to_waiting_pedestrian`): 녹색 접근로 차량의 경로가 지나가는 횡단보도에 보행자를 세우고, 차량이 횡단보도를 **완전히 벗어난 뒤**(+`post_clear_s` 1.5 s, 좌/우회전은 +`turn_extra_s` 2.5 s — 실측상 회전 차량이 ~2 s 늦게 도착) 건너기 시작한다. 보행자는 차량이 닿기 3 s 전(`pre_visible_s`)에 이미 서 있다. 즉 *차량이 서지 않고 지나가는 동안 보행자가 계속 기다림*.
+  - **우회전 차량은 회전 후 나오는(진출) 횡단보도**에 대기 보행자를 둔다(`right_turn_prefer_exit_crosswalk`, 불가능하면 가장 빨리 지나는 횡단보도로 대체). 이 설정 전에는 우회전 차량의 대기 보행자가 전부 진입 쪽 횡단보도였다. 예: seed 3(veh_03 E→N ↔ N 횡단보도 ped_01, veh_02 W→S ↔ S 횡단보도 ped_02), seed 6(veh_04 E→N ↔ N 횡단보도 ped_02).
+  - **MORAI spawn 거부:** 다른 보행자가 2.1 m 안에 있거나(seed 4) 차량이 지나가는 중이면(seed 11) `spawn_pedestrian` 이 'Unknown error' 로 실패한다. 대기 보행자 간격을 4 m(`waiting.min_separation_m`)로 넓히고, 거부되면 `ped_spawn_retry_s`(3 s) 동안 0.3 s 간격으로 재시도한다(리포트 `spawn_attempts`, `spawn_delayed_s`).
+  - **타이밍 한계:** NPC 가 앞차 때문에 서면 계획 도착 시각이 밀린다(seed 11 veh_01: 4 s 정지) → 보행자가 먼저 건너기 시작해 `reproduced=X`, 대신 `ped_yield_violation` 이 관측된다. 계획 시각은 NPC 간 상호작용을 모델링하지 않은 근사다.
+- **라벨 `ped_waiting_not_yielded`:** 차량 외곽(OBB)이 그 횡단보도 줄무늬에 겹치는 순간(차량 ≥5 km/h), 횡단보도 `waiting_zone_m`(4 m, **설정 가정**) 이내 대기 위치에서 `waiting_max_move_m`(0.5 m) 이상 벗어나지 않은 대기 보행자가 있으면 위반. '서 있음'은 속도 readback 이 아니라 위치 변위로 본다. 카메라 판정 가능 여부는 차량·보행자가 동시에 보이는 카메라만 `judgeable_cameras` 로 센다.
+- **실측(MORAI, seed 1~5):** 보행자 15명 전원 대기 위치에서 `wait_s` 동안 정지 후 걷기 시작·도착·제거, 계획한 `no_yield_to_waiting_pedestrian` 차량 6/6 라벨 재현(seed 1 + batch 2~5, 충돌 0). 대기 보행자가 서 있는 동안 다른(지정 안 된) 차량이 지나가도 같은 라벨이 붙어 `unplanned_events` 로 나온다 — 관측 기준으론 올바른 위반이다.
+- 한계: 대기 위치의 연석 단차 때문에 z 낙차가 0.2~0.3 m 로 나온다(`ped_buried_drop_waiting_m` 0.45 로 보정, 눈으로 확인 필요). 인도 지형은 MGeo 에 없어 '연석 바깥 0.4 m' 가 실제 인도 위인지는 영상 확인이 필요하다. 대기 보행자 수와 차량 충돌형은 `scenarios.pedestrian_waiting`.
 
 ## Ego 정지 제어 (`live.ego.hold`)
 
@@ -118,6 +132,7 @@ Ego(고정) 에 붙은 CCTV 5대(센서셋 `kcity_intersection/config/sensor_set
 | 신호위반 `red_light` | 적색 접근로 차량의 **앞 범퍼**가 정지선(진입 링크 끝)을 넘음 | MORAI NPC 는 신호를 지키므로 **정지선까지 거리 d 가 제동거리보다 짧게** 만든다: 속도 ≥ √(2·12·d) |
 | 속도위반 `speeding` | 진입/교차로/진출 링크에서 속도 > `speed_zone.limit_kph`(30) | 녹색 접근로 차량에 60~80 kph 목표 속도 |
 | 보행자 양보 위반 `ped_yield_violation` | **차량 외곽(OBB)이 횡단보도 줄무늬에 겹치는 순간**, 같은 횡단보도 위(줄무늬 + 1 m)에 걷는 보행자(≥0.5 km/h)가 있고 차량이 ≥5 km/h | `no_yield_to_pedestrian` 차량 전용 횡단 보행자 (아래) |
+| 대기 보행자 미양보 `ped_waiting_not_yielded` | 차량 외곽이 횡단보도에 겹칠 때 그 횡단보도 4 m 이내 대기 위치에 서 있는(0.5 m 이상 안 벗어남) 보행자가 있고 차량 ≥5 km/h | `no_yield_to_waiting_pedestrian` / 독립 대기 보행자 (위 `pedestrian_waiting`) |
 | 보행자 충돌 `ped_collision` | 차량 충돌 목록에 보행자 actor | — |
 
 - **정지 가능성 실측** (적색 전 접근로, 정지선까지 4/8/12 m × 30/40/50/60 kph, 표본 12개 — 근사치): 필요 감속도 v²/(2d) 가
@@ -167,3 +182,11 @@ Ego(고정) 에 붙은 CCTV 5대(센서셋 `kcity_intersection/config/sensor_set
   `kinematic_set_transform` 이 기록된다. 걷는 모션은 control 명령으로 유지되지만 발걸음과 이동 속도가 맞지 않을 수 있다(영상 품질 한계).
 - 같은 실행에서 veh_01, veh_03 이 보행자(actor 13, ped_02 무단횡단)와 충돌로 기록됐다. 차량·보행자 경로가 겹치는
   compound 계획에서 나온 결과이며, 계획 단계에서 시간적 충돌을 배제하지는 않는다.
+
+## 연속 실행 스크립트 `run_scenarios.sh`
+
+seed 구간(chunk)씩 `batch` 를 반복 실행한다 (Git Bash/WSL: `./run_scenarios.sh`). 기본: 전체 유형, seed 0부터 10개씩 Ctrl+C 까지.
+`-s 유형,...` `-f 시작seed` `-n chunk당 seed 수` `-c chunk 개수(0=무한)` `-d 에피소드 초` `-r N(에피소드마다 월드 재시작)` `-t 재시도` `-p 폴더 접두어` `-D(dry-run)`. 자세한 설명은 `./run_scenarios.sh -h`.
+- chunk 폴더 = `outputs/batch_<접두어>_s<시작>-<끝>`, 항상 `--resume` 이라 같은 명령을 다시 실행하면 끝난 에피소드는 건너뛰고 이어간다.
+- chunk 하나 = batch 한 번 = 월드 시작 한 번이다(카메라를 다시 달아야 할 수 있음) → 월드 재시작을 줄이려면 `-n` 을 크게 잡는다.
+- chunk 가 연속 3번 실패하면 서버 문제로 보고 중단한다(종료 코드 1). python 은 `py`/`python3`/`python` 중 실제로 실행되는 것을 자동으로 찾는다.

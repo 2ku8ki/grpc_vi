@@ -168,7 +168,7 @@ def annotate(violations: dict, plan: dict, samples: dict, rig: CameraRig) -> dic
         s_alt = rig.seen(_pt(r0, zs[vid]), alt)
         win = sorted({k for r in rows if t - 2.0 <= r["t"] <= t + 1.0 for k in rig.seen(_pt(r, zs[vid]))})
         judge = set(s)
-        if e["type"] == "ped_yield_violation" and e.get("ped_id") in samples:
+        if e["type"] in ("ped_yield_violation", "ped_waiting_not_yielded") and e.get("ped_id") in samples:
             rp = _nearest(samples[e["ped_id"]], t)
             judge &= set(rig.seen(_pt(rp, zs[e["ped_id"]]))) if rp else set()
         prim = [k for k in sorted(judge) if k in rig.primary]

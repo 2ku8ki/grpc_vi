@@ -914,3 +914,127 @@ def test_crosswalk_pedestrian_walks_past_the_crosswalk_end_before_stopping(sc):
         else:
             assert walked > L                                                         # 무단횡단도 도로 가장자리를 넘어 걷는다
     assert checked
+
+
+# ---------------------------------------------------------------- 대기 보행자 (횡단하려고 서 있는 보행자)
+def test_waiting_pedestrians_stand_off_road_near_crosswalk_and_wait_for_the_vehicle(sc):
+    import numpy as np
+    n_ind = n_conf = 0
+    for seed in range(12):
+        plan = sc.generate("pedestrian_waiting", seed)
+        assert sc.validate(plan) == []
+        by = {v["vehicle_id"]: v for v in plan.vehicles}
+        for p in plan.pedestrians:
+            if p["kind"] != "waiting":
+                continue
+            wc = sc.cfg["pedestrians"]["waiting"]
+            a = np.asarray(p["start"][:2], float)
+            assert not sc.imap.drivable.contains(a[None, :]).any()                  # 대기 위치는 도로 밖(연석 쪽)
+            assert p["waiting"]["dist_to_crosswalk_m"] <= wc["max_dist_to_crosswalk_m"]
+            assert p["wait_s"] > 0 and abs(p["start_delay_s"] + p["wait_s"] - p["waiting"]["t_walk_start_s"]) < 0.02
+            if p["waiting"]["mode"] == "independent":
+                n_ind += 1
+                assert wc["wait_s"][0] - 0.01 <= p["wait_s"] <= wc["wait_s"][1] + 0.01
+            else:
+                n_conf += 1
+                v = by[p["target_vehicle"]]
+                assert v["behavior"]["type"] == "no_yield_to_waiting_pedestrian" and v["behavior"]["ped_id"] == p["ped_id"]
+                # 차량이 횡단보도를 완전히 벗어난 뒤에야 건너기 시작하고, 차량이 닿기 전에 이미 서 있다
+                assert p["waiting"]["t_walk_start_s"] >= p["waiting"]["t_vehicle_clear_s"] + wc["post_clear_s"] - 0.01
+                assert p["start_delay_s"] <= p["waiting"]["t_vehicle_front_enter_s"]
+    assert n_ind >= 3 and n_conf >= 3
+    # 검증기는 잘못된 대기 계획을 잡는다
+    plan = sc.generate("pedestrian_waiting", 2)
+    wp = next(p for p in plan.pedestrians if p["waiting"]["mode"] == "vehicle_conflict")
+
+    def bad(**kw):
+        q = copy.deepcopy(plan)
+        next(p for p in q.pedestrians if p["ped_id"] == wp["ped_id"]).update(**kw)
+        return sc.validate(q)
+    mid = [(wp["start"][0] + wp["end"][0]) / 2, (wp["start"][1] + wp["end"][1]) / 2, wp["start"][2]]
+    assert bad(start=tuple(mid))                                                    # 대기 위치가 도로 위
+    early = dict(wait_s=1.0)                                                        # 시각 기록과 불일치 (+ 차량이 지나가기 전에 출발)
+    assert bad(**early)
+    w2 = copy.deepcopy(wp["waiting"])
+    w2["t_walk_start_s"] = wp["start_delay_s"] + 1.0
+    assert bad(wait_s=1.0, waiting=w2)                                              # 일관되게 앞당겨도 차량이 아직 횡단보도 위
+
+
+def test_waiting_label_needs_a_still_pedestrian_near_crosswalk_and_a_running_vehicle():
+    from kcity_intersection.violation_labels import label_run
+    v = {"vehicle_id": "a", "entry_arm": "S", "entry_link": "E", "junction_link": "J", "exit_link": "X",
+         "behavior": {"type": "no_yield_to_waiting_pedestrian"}, "size_lwh_m": [4.0, 1.8, 1.5], "center_offset_fl_m": [0.0, 0.0]}
+    plan = {"vehicles": [v], "signals": [{"arm": "S", "color_name": "straight_green"}],
+            "pedestrians": [{"ped_id": "p", "kind": "waiting", "start": (11.0, 6.0, 0.0)}]}
+    R = lambda t, x, y, k: {"t": t, "x": x, "y": y, "speed_kph": k, "link": "E", "collisions": []}
+    cw = {"CW": [[(10.0, -3.0), (12.0, -3.0), (12.0, 3.0), (10.0, 3.0)]]}
+    run = lambda veh, ped, p=plan: label_run(p, {"a": veh, "p": ped}, {}, {"p": {"actor_id": "p"}}, {}, {}, cw)
+    fast = [R(0, 5.0, 0.0, 20.0), R(1, 11.0, 0.0, 20.0), R(2, 17.0, 0.0, 20.0)]
+    still = [R(i, 11.0, 6.0, 0.0) for i in range(3)]
+    out = run(fast, still)
+    assert [(e["type"], e["ped_id"], e["t_s"]) for e in out["events"]] == [("ped_waiting_not_yielded", "p", 1)]
+    assert out["planned_vs_observed"] == [{"vehicle_id": "a", "planned": "no_yield_to_waiting_pedestrian", "reproduced": True}]
+    assert out["unplanned_events"] == []
+    # 속도 readback 이 0 이어도(kinematic 보행) 위치가 대기 위치를 벗어났으면 이미 걷는 중 → 대기 위반 아님
+    walking = [R(0, 11.0, 6.0, 0.0), R(1, 11.0, 4.0, 0.0), R(2, 11.0, 2.0, 0.0)]
+    assert run(fast, walking)["events"] == []
+    # 대기 위치가 횡단보도에서 4 m 보다 멀면 아님
+    far = copy.deepcopy(plan)
+    far["pedestrians"][0]["start"] = (11.0, 12.0, 0.0)
+    assert run(fast, [R(i, 11.0, 12.0, 0.0) for i in range(3)], far)["events"] == []
+    # 차량이 횡단보도 앞에서 섬 -> 위반 아님
+    assert run([R(0, 5.0, 0.0, 10.0), R(1, 7.0, 0.0, 0.0), R(2, 7.0, 0.0, 0.0)], still)["events"] == []
+
+
+def test_waiting_pedestrian_stands_still_then_walks_after_wait_s(sc):
+    plan = sc.generate("pedestrian_waiting", 1)
+    g, rep = _run_fake(sc, plan, duration=40.0)
+    by = {p["ped_id"]: p for p in plan.pedestrians}
+    n = 0
+    for r in rep["pedestrians"]:
+        p = by[r["ped_id"]]
+        assert p["kind"] == "waiting" and r["spawned"] and r["wait_s_planned"] == p["wait_s"]
+        spawn = next(e for e in g.log if e[0] == "spawn_ped" and e[1] == r["ped_id"])
+        assert spawn[2] == 0.0 and spawn[5] is False                                # 정지 상태로 spawn, 자체 보행 시작 안 함
+        ctl = [i for i, e in enumerate(g.log) if e[:2] == ("ped_control", r["actor_id"]) and e[3] > 0]
+        assert ctl and g.log.index(spawn) < ctl[0]
+        # 대기 시간이 지나기 전에는 걷기 명령도 위치 이동도 없다
+        assert r["t_walk_started_s"] - r["t_spawned_s"] >= p["wait_s"] - 1e-6
+        assert r["t_walk_started_s"] - r["t_spawned_s"] < p["wait_s"] + 2.5         # 가짜 시계 1 s 단위
+        assert not [e for e in g.log[:ctl[0]] if e[:2] == ("set_transform", r["actor_id"])]   # 걷기 전에는 위치를 옮기지 않음
+        assert r["walked"] and r["arrived"]
+        n += 1
+    assert n >= 2
+
+
+def test_rejected_ped_spawn_is_retried_for_a_while_then_given_up(sc):
+    """실측: MORAI 는 근처에 보행자/차량이 있으면 spawn 을 거부(Unknown error) → 잠시 뒤 재시도, 계속 거부되면 포기."""
+    class Reject(FakeGrpc):
+        def __init__(self, n):
+            super().__init__()
+            self.n_reject = n
+
+        def spawn_pedestrian(self, transform, model_name, label, velocity, active_dist, move_dist, start_action):
+            if label == "ped_00" and self.n_reject > 0:
+                self.n_reject -= 1
+                self.log.append(("spawn_ped_rejected", label))
+                return None
+            return super().spawn_pedestrian(transform, model_name, label, velocity, active_dist, move_dist, start_action)
+    from kcity_intersection.morai_runner import LiveRunner
+
+    def run(n):
+        g, t = Reject(n), {"v": 0.0}
+
+        def clock():
+            t["v"] += 0.5
+            return t["v"]
+        return g, LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(sc.generate("pedestrian_waiting", 1), duration_s=40.0)
+    g, rep = run(2)                                        # 두 번 거부된 뒤 성공
+    r0 = next(p for p in rep["pedestrians"] if p["ped_id"] == "ped_00")
+    assert r0["spawned"] and r0["spawn_attempts"] == 3 and r0["spawn_delayed_s"] > 0
+    assert all(p["spawned"] for p in rep["pedestrians"])
+    g, rep = run(10 ** 6)                                  # 계속 거부 -> 제한 시간 뒤 포기, 한 번만 기록
+    r0 = next(p for p in rep["pedestrians"] if p["ped_id"] == "ped_00")
+    assert not r0["spawned"] and r0["spawn_attempts"] >= 3
+    assert len([e for e in g.log if e[0] == "spawn_ped_rejected"]) < 30
+    assert [p["ped_id"] for p in rep["pedestrians"]].count("ped_00") == 1

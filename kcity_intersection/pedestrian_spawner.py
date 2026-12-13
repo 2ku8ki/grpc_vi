@@ -26,7 +26,7 @@ from .intersection_map import IntersectionMap
 class PedestrianSpawn:
     ped_id: str
     model: str
-    kind: str                     # "crosswalk" | "jaywalk"
+    kind: str                     # "crosswalk" | "jaywalk" | "waiting"
     start: tuple                  # (x, y, z)
     end: tuple
     heading_deg: float
@@ -41,6 +41,8 @@ class PedestrianSpawn:
     crossing_width_m: float | None = None
     target_vehicle: str | None = None       # 양보 위반 유도용 보행자: 이 차량의 경로를 가로지른다
     conflict: dict | None = None            # {conflict_xy, t_vehicle_s, t_ped_s, lead_s, ...} (계획 시각, 검증/라벨용)
+    wait_s: float = 0.0                     # kind="waiting": 등장 후 이 시간 동안 start(대기 위치)에 서 있다가 건너기 시작한다
+    waiting: dict | None = None             # {crossing_start_xy, back_m, dist_to_crosswalk_m, mode, t_walk_start_s, ...}
 
 
 def route_polyline(imap: IntersectionMap, links: list):
@@ -73,8 +75,8 @@ class PedestrianSpawner:
                 return False
         return True
 
-    def _ped_separation_ok(self, a, placed) -> bool:
-        lim = float(self.pcfg["min_ped_separation_m"])
+    def _ped_separation_ok(self, a, placed, lim: float | None = None) -> bool:
+        lim = float(self.pcfg["min_ped_separation_m"]) if lim is None else lim
         return all(np.hypot(a[0] - p.start[0], a[1] - p.start[1]) >= lim for p in placed)
 
     def _attrs(self, rng):
@@ -264,6 +266,150 @@ class PedestrianSpawner:
                           "t_vehicle_front_s": round(t_b, 2), "t_ped_at_conflict_s": round(delay + walk / speed, 2),
                           "lead_s": lead, "vehicle_speed_kph": v.target_speed_kph})
         return None
+
+    # ------------------------------------------------------------------ 대기 보행자 (횡단하려는 보행자)
+    def _waiting_spawn(self, cw, sid, z, s0, e0, delay, wait_s, speed, model, rng, vehicle_footprints, placed, fails, mode,
+                       extra=None, target_vehicle=None, conflict=None):
+        """횡단 시작점 s0 -> 끝점 e0. 대기 위치 = s0 에서 횡단 반대 방향으로 주행가능 영역 경계까지 간 뒤 curb_margin_m 더 나간 점."""
+        wc = self.pcfg["waiting"]
+        imap = self.imap
+        if imap.drivable is None:
+            fails["no_drivable_mesh"] += 1
+            return None
+        dc = (e0 - s0) / float(np.linalg.norm(e0 - s0))
+        back = self._scan_boundary(s0, -dc, float(wc["max_back_m"]))
+        if back is None:
+            fails["waiting_no_curb_found"] += 1
+            return None
+        w = s0 - dc * (back + float(wc["curb_margin_m"]))
+        if imap.drivable.contains(w[None, :]).any():
+            fails["waiting_pos_on_road"] += 1
+            return None
+        poly = cw.stripes[sid]
+        dist = float(geo.point_polygon_dist(w, poly))
+        if dist > float(wc["max_dist_to_crosswalk_m"]):
+            fails["waiting_too_far_from_crosswalk"] += 1
+            return None
+        if not self._vehicle_clearance_ok(w, e0, vehicle_footprints):
+            fails["waiting_too_close_to_vehicle"] += 1
+            return None
+        if not self._ped_separation_ok(w, placed, float(wc["min_separation_m"])):
+            fails["waiting_ped_overlap"] += 1
+            return None
+        head = math.degrees(math.atan2(e0[1] - w[1], e0[0] - w[0]))
+        info = {"mode": mode, "crossing_start_xy": [round(float(s0[0]), 3), round(float(s0[1]), 3)], "back_m": round(back, 2),
+                "dist_to_crosswalk_m": round(dist, 2), "t_walk_start_s": round(delay + wait_s, 2)}
+        info.update(extra or {})
+        return PedestrianSpawn(
+            ped_id="", model=model, kind="waiting", start=(round(float(w[0]), 3), round(float(w[1]), 3), round(z, 3)),
+            end=(round(float(e0[0]), 3), round(float(e0[1]), 3), round(z, 3)), heading_deg=round(head, 2),
+            distance_m=round(float(np.linalg.norm(e0 - w)), 2), speed_mps=speed, start_delay_s=round(delay, 2),
+            crosswalk_id=cw.idx, single_crosswalk_id=sid, arm=cw.arm, crossing_width_m=round(float(cw.stripe_paths[sid][7]), 2),
+            target_vehicle=target_vehicle, conflict=conflict, wait_s=round(wait_s, 2), waiting=info)
+
+    def _waiting_one(self, rng, vehicle_footprints, placed, fails):
+        wc = self.pcfg["waiting"]
+        cws = [c for c in self.imap.crosswalks.values() if c.arm]
+        if not cws:
+            fails["no_crosswalk"] += 1
+            return None
+        cw = rng.choice(cws)
+        sid = rng.choice(sorted(cw.stripes))
+        sx, sy, ex, ey, z, dx, dy, dist = cw.stripe_paths[sid]
+        poly = cw.stripes[sid]
+        n = np.array([-dy, dx])
+        width = float(np.ptp(poly @ n))
+        half = max(width / 2 - float(self.pcfg["crosswalk_lateral_margin_m"]), 0.0)
+        jit = rng.uniform(-half, half)
+        inset = float(self.pcfg["crosswalk_start_inset_m"])
+        d = np.array([dx, dy])
+        s0 = np.array([sx, sy]) + d * inset + n * jit
+        e0 = np.array([ex, ey]) - d * inset + n * jit
+        if rng.random() < 0.5:
+            s0, e0 = e0, s0
+        P = Path(poly)
+        if not (P.contains_point(s0) and P.contains_point(e0)):
+            fails["crosswalk_endpoint_outside_stripe"] += 1
+            return None
+        model, speed, _ = self._attrs(rng)
+        delay = round(rng.uniform(*wc["start_delay_s"]), 2)
+        wait = round(rng.uniform(*wc["wait_s"]), 2)
+        return self._waiting_spawn(cw, sid, z, s0, e0, delay, wait, speed, model, rng, vehicle_footprints, placed, fails,
+                                   "independent")
+
+    def waiting_conflict_pedestrian(self, v, vehicle_footprints, placed, rng, ycfg, fails):
+        """차량 v 의 경로가 지나가는 횡단보도 줄무늬 한쪽 끝에서 보행자가 대기한다. 차량이 횡단보도를 완전히 벗어난 뒤(+post_clear_s,
+        좌/우회전은 +turn_extra_s) 건너기 시작하므로, 차량이 지나가는 동안 보행자는 계속 대기 중이다(= 양보받지 못한 횡단 대기 보행자)."""
+        wc = self.pcfg["waiting"]
+        imap = self.imap
+        poly_r, cum = route_polyline(imap, v.route_links)
+        front = v.size_lwh_m[0] / 2 + v.center_offset_fl_m[0]
+        rear = v.size_lwh_m[0] - front
+        v_veh = max(v.target_speed_kph, 1.0) / 3.6
+        arcs = np.arange(0.0, cum[-1], 0.1)
+        xy = np.stack([np.interp(arcs, cum, poly_r[:, 0]), np.interp(arcs, cum, poly_r[:, 1])], 1)
+        model, speed, _ = self._attrs(rng)
+        lo = float(ycfg["min_start_delay_s"])
+        inset = float(self.pcfg["crosswalk_start_inset_m"])
+        extra = float(wc["turn_extra_s"]) if v.maneuver != "straight" else 0.0
+        options = []
+        for cw in imap.crosswalks.values():
+            if not cw.arm:
+                continue
+            for sid in sorted(cw.stripes):
+                poly = cw.stripes[sid]
+                ins = np.flatnonzero(Path(poly).contains_points(xy))
+                ins = ins[arcs[ins] > v.s_m]
+                if ins.size == 0:
+                    continue
+                a_in, a_out = float(arcs[ins[0]]), float(arcs[ins[-1]])
+                sx, sy, ex, ey, z, dx, dy, dist = cw.stripe_paths[sid]
+                d = np.array([dx, dy])
+                n = np.array([-dy, dx])
+                width = float(np.ptp(poly @ n))
+                half = max(width / 2 - float(self.pcfg["crosswalk_lateral_margin_m"]), 0.0)
+                P = xy[ins[ins.size // 2]]
+                jit = float(np.clip((P - np.array([sx, sy])) @ n, -half, half))
+                a0 = np.array([sx, sy]) + d * inset + n * jit
+                b0 = np.array([ex, ey]) - d * inset + n * jit
+                t_in = (a_in - front - v.s_m) / v_veh                  # 앞 범퍼가 횡단보도에 닿는 시각
+                t_clear = (a_out + rear - v.s_m) / v_veh               # 뒤 범퍼가 횡단보도를 벗어나는 시각
+                t_walk = t_clear + float(wc["post_clear_s"]) + extra
+                delay = max(lo, t_in - float(wc["pre_visible_s"]))
+                if t_walk > float(wc["max_walk_start_s"]) or t_walk - delay < 1.0:
+                    fails["waiting_timing_infeasible"] += 1
+                    continue
+                for s0, e0 in ((a0, b0), (b0, a0)):
+                    if not (Path(poly).contains_point(s0) and Path(poly).contains_point(e0)):
+                        fails["crosswalk_endpoint_outside_stripe"] += 1
+                        continue
+                    options.append((t_walk, delay, cw, sid, z, s0, e0, t_in, t_clear))
+        # 우회전 차량은 '회전 후 나오는(진출) 횡단보도'의 대기 보행자를 우선한다 (우회전 중 횡단보도 보행자 미양보가 대표 위반).
+        # 진출 횡단보도가 불가능하면(타이밍/위치) 기존처럼 가장 빨리 통과하는 횡단보도로 대체한다.
+        prefer_exit = bool(wc.get("right_turn_prefer_exit_crosswalk", True)) and v.maneuver == "right"
+        options.sort(key=lambda o: (0 if (prefer_exit and o[2].arm == v.exit_arm) else 1, o[0], o[3]))
+        for t_walk, delay, cw, sid, z, s0, e0, t_in, t_clear in options:
+            ped = self._waiting_spawn(
+                cw, sid, z, s0, e0, delay, t_walk - delay, speed, model, rng, vehicle_footprints, placed, fails, "vehicle_conflict",
+                extra={"t_vehicle_front_enter_s": round(t_in, 2), "t_vehicle_clear_s": round(t_clear, 2),
+                       "post_clear_s": float(wc["post_clear_s"]), "turn_extra_s": extra, "vehicle_speed_kph": v.target_speed_kph},
+                target_vehicle=v.vehicle_id)
+            if ped is not None:
+                return ped
+        return None
+
+    def spawn_waiting(self, n: int, rng: random.Random, vehicle_footprints: list, placed: list):
+        """독립 대기 보행자 n 명 (차량 경로와 무관한 시각/위치). placed 는 기존 보행자 목록(간격 검사용); 새 보행자만 돌려준다."""
+        out: list = []
+        fails = Counter()
+        attempts = int(self.pcfg["jaywalk"]["max_attempts"])
+        for _ in range(n):
+            for _try in range(attempts):
+                p = self._waiting_one(rng, vehicle_footprints, placed + out, fails)
+                if p is not None:
+                    out.append(p)
+                    break
+        return out, {"requested": n, "placed": len(out), "fail_reasons": dict(fails)}
 
     # ------------------------------------------------------------------ public
     def spawn(self, n_crosswalk: int, n_jaywalk: int, rng: random.Random, vehicle_footprints: list):
