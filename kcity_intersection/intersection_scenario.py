@@ -85,6 +85,15 @@ def _json_default(o):
     raise TypeError(type(o))
 
 
+class _V:
+    """dict/dataclass 차량을 stop_line_distance_m(속성 접근) 에 넘기기 위한 얇은 래퍼."""
+    def __init__(self, v):
+        self._v = v
+
+    def __getattr__(self, k):
+        return self._v[k] if isinstance(self._v, dict) else getattr(self._v, k)
+
+
 class IntersectionScenario:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -201,6 +210,205 @@ class IntersectionScenario:
                 notes.append(f"{v.vehicle_id}: 적색 접근로 정지 가능 속도로 제한 {v.target_speed_kph:.1f}→{cap:.1f} kph (정지선까지 {d:.1f} m)")
                 v.target_speed_kph = round(cap, 1)
 
+    # ------------------------------------------------------------------ 같은 차로 추종 (추돌 방지)
+    @staticmethod
+    def _a(v, k):
+        return v[k] if isinstance(v, dict) else getattr(v, k)
+
+    def _lane_x(self, v) -> float:
+        """차로 좌표: 진입 링크 끝(정지선)을 0 으로 한 차량 중심의 위치(음수). 상류 링크에서 출발한 차량도 같은 차로로 비교된다."""
+        total = 0.0
+        for lid in self._a(v, "route_links"):
+            total += self.imap.links[lid].length
+            if lid == self._a(v, "entry_link"):
+                break
+        return self._a(v, "s_m") - total
+
+    def _lanes(self, vehicles) -> dict:
+        """진입 링크(= 같은 차로, 상류 링크 포함) 별로 정지선에 가까운(앞) 차량부터 정렬."""
+        lanes: dict = {}
+        for v in vehicles:
+            lanes.setdefault(self._a(v, "entry_link"), []).append(v)
+        for lst in lanes.values():
+            lst.sort(key=lambda v: -self._lane_x(v))
+        return lanes
+
+    def _is_stopper(self, v, green_arms) -> bool:
+        """적색 접근로에서 정지선에 서는 차량 (위반 차량은 서지 않는다)."""
+        beh = (self._a(v, "behavior") or {}).get("type")
+        return self._a(v, "entry_arm") not in green_arms and beh not in ("run_red_light", "right_turn_red_no_stop")
+
+    def _follow_cap_kph(self, f, ahead: list, green_arms) -> float | None:
+        """같은 차로 앞차(ahead: 가까운 순)들을 들이받지 않을 뒤차 f 의 최대 목표 속도. 제한 없으면 None."""
+        if not ahead:
+            return None
+        fl, st = self.cfg.get("following", {}), self._stoppability_cfg()
+        min_gap, dec = float(fl.get("min_gap_m", 3.0)), float(fl.get("decel_mps2", 4.0))
+        front = lambda v: self._a(v, "size_lwh_m")[0] / 2 + self._a(v, "center_offset_fl_m")[0]   # noqa: E731
+        rear = lambda v: self._a(v, "size_lwh_m")[0] - front(v)                                      # noqa: E731
+        caps = []
+        lead = ahead[0]
+        gap = (self._lane_x(lead) - rear(lead)) - (self._lane_x(f) + front(f))
+        if self._is_stopper(f, green_arms):
+            # 적색 대기: 정지선에 서는 앞차들이 줄지어 서므로 뒤차의 정지 가능 거리는 그만큼 짧아진다
+            queue = sum(self._a(a, "size_lwh_m")[0] + float(fl.get("stop_queue_gap_m", 3.0))
+                        for a in ahead if self._is_stopper(a, green_arms))
+            if queue > 0:
+                d = max(self.stop_line_distance_m(_V(f)) - float(st.get("stop_margin_m", 0.0)) - queue, 0.0)
+                caps.append(max(math.sqrt(2.0 * float(st["stop_decel_mps2"]) * d) * 3.6, float(st["min_cap_kph"])))
+        if not self._is_stopper(lead, green_arms):           # 앞차가 달리는 중이면 앞차 속도까지 줄일 수 있는 간격만큼만 빠르게
+            vl = self._a(lead, "target_speed_kph") / 3.6
+            caps.append(max(math.sqrt(vl * vl + 2.0 * dec * max(gap - min_gap, 0.0)) * 3.6, float(st["min_cap_kph"])))
+        return min(caps) if caps else None
+
+    def _enforce_following(self, vehicles, green_arms, notes):
+        for lst in self._lanes(vehicles).values():
+            for i in range(1, len(lst)):
+                f = lst[i]
+                cap = self._follow_cap_kph(f, lst[:i][::-1], green_arms)
+                if cap is not None and f.target_speed_kph > cap + 1e-9:
+                    if (f.behavior or {}).get("type") in ("run_red_light", "speeding", "right_turn_red_no_stop"):
+                        notes.append(f"{f.vehicle_id}: 위반 차량이 같은 차로 앞차 뒤에 있어 추돌 위험 (제한 {cap:.1f} kph 적용 불가)")
+                        continue
+                    notes.append(f"{f.vehicle_id}: 같은 차로 앞차 추돌 방지로 속도 제한 {f.target_speed_kph:.1f}→{cap:.1f} kph")
+                    f.target_speed_kph = round(cap, 1)
+
+    # ------------------------------------------------------------------ 교차로 안 경로 교차 충돌 회피
+    _VIOLATORS = ("run_red_light", "speeding", "right_turn_red_no_stop")
+
+    def _sim_tracks(self, vehicles, green_arms, only=None) -> dict:
+        """일정 속도 모델: 각 차량의 시간별 (x, y, yaw_deg, 유효) 궤적. 적색 접근로 비위반 차량은 정지선 앞(+대기열)에서 서고, 경로 끝 retire 거리에 닿으면 사라진다."""
+        from .pedestrian_spawner import route_polyline
+        jc = self.cfg["junction_conflicts"]
+        dt, hor = float(jc["dt_s"]), float(jc["horizon_s"])
+        ts = np.arange(0.0, hor + 1e-9, dt)
+        retire = float((self.cfg.get("live") or {}).get("vehicle_retire_before_end_m", 10.0))
+        gap = float(self.cfg.get("following", {}).get("stop_queue_gap_m", 3.0))
+        stop_margin = float(self._stoppability_cfg().get("stop_margin_m", 0.0))
+        queue: dict = {}
+        out = {}
+        for lst in self._lanes(vehicles).values():
+            ahead = 0.0
+            for v in lst:
+                queue[self._a(v, "vehicle_id")] = ahead
+                if self._is_stopper(v, green_arms):
+                    ahead += self._a(v, "size_lwh_m")[0] + gap
+        for v in vehicles:
+            vid = self._a(v, "vehicle_id")
+            if only is not None and vid not in only:
+                continue
+            pts, cum = route_polyline(self.imap, self._a(v, "route_links"))
+            size, off = self._a(v, "size_lwh_m"), self._a(v, "center_offset_fl_m")
+            front = size[0] / 2 + off[0]
+            arc = self._a(v, "s_m") + max(self._a(v, "target_speed_kph"), 0.0) / 3.6 * ts
+            if self._is_stopper(v, green_arms):
+                total = 0.0
+                for lid in self._a(v, "route_links"):
+                    total += self.imap.links[lid].length
+                    if lid == self._a(v, "entry_link"):
+                        break
+                limit = total - front - stop_margin - queue[vid]
+                arc = np.minimum(arc, max(limit, self._a(v, "s_m")))
+            valid = arc <= cum[-1] - retire
+            a = np.minimum(arc, cum[-1])
+            x, y = np.interp(a, cum, pts[:, 0]), np.interp(a, cum, pts[:, 1])
+            a2 = np.minimum(a + 0.5, cum[-1])
+            a1 = np.maximum(a2 - 1.0, 0.0)
+            yaw = np.degrees(np.arctan2(np.interp(a2, cum, pts[:, 1]) - np.interp(a1, cum, pts[:, 1]),
+                                       np.interp(a2, cum, pts[:, 0]) - np.interp(a1, cum, pts[:, 0])))
+            out[vid] = (ts, x, y, yaw, valid, size, off)
+        return out
+
+    def _junction_conflicts(self, vehicles, green_arms) -> list:
+        """[(t, id_a, id_b)] 시간순. 일정 속도 모델에서 두 차량 외곽(margin 만큼 여유)이 겹치는 첫 시각."""
+        jc = self.cfg["junction_conflicts"]
+        grow = float(jc["margin_m"]) / 2.0
+        tr = self._sim_tracks(vehicles, green_arms)
+        lane = {self._a(v, "vehicle_id"): self._a(v, "entry_link") for v in vehicles}
+        ids = list(tr)
+        found = []
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                if lane[a] == lane[b]:
+                    continue                                    # 같은 차로 앞뒤는 following 규칙이 맡는다
+                t = self._track_conflict(tr[a], tr[b], grow)
+                if t is not None:
+                    found.append((t, a, b))
+        return sorted(found)
+
+    def _track_conflict(self, ta_, tb_, grow):
+        ta, xa, ya, yawa, va, sza, offa = ta_
+        _, xb, yb, yawb, vb, szb, offb = tb_
+        reach = 0.5 * (math.hypot(sza[0], sza[1]) + math.hypot(szb[0], szb[1])) + 2 * grow + 0.5      # 외곽 원 반지름 합 (이보다 멀면 겹칠 수 없음)
+        for k in np.flatnonzero(va & vb & (np.hypot(xa - xb, ya - yb) < reach)):
+            ca = self.vehicles.corners(xa[k], ya[k], yawa[k], sza, offa, grow)
+            cb = self.vehicles.corners(xb[k], yb[k], yawb[k], szb, offb, grow)
+            if geo.obb_intersect(ca, cb):
+                return float(ta[k])
+        return None
+
+    def _pair_conflict_t(self, vehicles, green_arms, a, b):
+        tr = self._sim_tracks(vehicles, green_arms, only={a.vehicle_id, b.vehicle_id})
+        return self._track_conflict(tr[a.vehicle_id], tr[b.vehicle_id], float(self.cfg["junction_conflicts"]["margin_m"]) / 2.0)
+
+    def _resolve_junction_conflicts(self, vehicles, green_arms, notes):
+        jc = self.cfg.get("junction_conflicts") or {}
+        if not jc.get("enabled", False):
+            return
+        factor, vmin = float(jc["slow_factor"]), float(jc["min_speed_kph"])
+        by = lambda vid: next(v for v in vehicles if v.vehicle_id == vid)          # noqa: E731
+        viol = lambda v: (v.behavior or {}).get("type") in self._VIOLATORS          # noqa: E731
+
+        def arrival(v):                      # 진입 링크 끝(정지선)까지 도착 시각 — 먼저 오는 차량이 우선
+            return -self._lane_x(v) / max(v.target_speed_kph / 3.6, 0.5)
+
+        for _ in range(int(jc["max_rounds"])):
+            conflicts = self._junction_conflicts(vehicles, green_arms)
+            if not conflicts:
+                return
+            t, ia, ib = conflicts[0]
+            a, b = by(ia), by(ib)
+            if viol(a) != viol(b):
+                yielder = b if viol(a) else a                       # 위반 차량(계획된 행동)은 그대로, 상대가 양보
+            else:
+                yielder = a if arrival(a) > arrival(b) else b        # 늦게 도착하는 쪽이 양보
+            other = a if yielder is b else b
+            old = yielder.target_speed_kph
+            cleared = False
+            if not viol(yielder):
+                # 이 한 쌍이 풀릴 때까지 양보 차량을 점점 줄여 본다 (전체를 매번 다시 계산하지 않는다)
+                sp = old
+                while sp > vmin + 1e-9:
+                    sp = max(sp * factor, vmin)
+                    yielder.target_speed_kph = round(sp, 1)
+                    if self._pair_conflict_t(vehicles, green_arms, a, b) is None:
+                        cleared = True
+                        break
+            if cleared:
+                notes.append(f"{yielder.vehicle_id}: 교차로 안에서 {other.vehicle_id} 와 경로가 겹쳐(t={t:.1f}s) 감속 {old:.1f}→{yielder.target_speed_kph:.1f} kph")
+            else:
+                yielder.target_speed_kph = old
+                vehicles.remove(yielder)
+                notes.append(f"{yielder.vehicle_id}: 교차로 안에서 {other.vehicle_id} 와 경로가 겹쳐(t={t:.1f}s) 제거")
+            self._enforce_following(vehicles, green_arms, notes)        # 감속 때문에 뒤차가 앞차에 붙지 않게
+
+    def _validate_junction_conflicts(self, plan) -> list[str]:
+        if not (self.cfg.get("junction_conflicts") or {}).get("enabled", False):
+            return []
+        green = set(plan.diagnostics.get("green_arms", []))
+        return [f"{a} 와 {b}: 교차로 안에서 경로가 겹침(t={t:.1f}s, 일정 속도 모델)" for t, a, b in self._junction_conflicts(plan.vehicles, green)]
+
+    def _validate_following(self, plan) -> list[str]:
+        green = set(plan.diagnostics.get("green_arms", []))
+        out = []
+        for lst in self._lanes(plan.vehicles).values():
+            for i in range(1, len(lst)):
+                f = lst[i]
+                cap = self._follow_cap_kph(f, lst[:i][::-1], green)
+                if cap is not None and f["target_speed_kph"] > cap + 0.11:
+                    out.append(f"{f['vehicle_id']}: 같은 차로 앞차 {lst[i - 1]['vehicle_id']} 추돌 위험 (속도 {f['target_speed_kph']} > 허용 {cap:.1f} kph)")
+        return out
+
     def _enforce_speed_zone(self, vehicles, notes):
         """속도위반(speeding)/신호위반(run_red_light, 정지 불가 속도 필요)이 아닌 차량은 보호구역 제한속도 이하로 맞춘다."""
         z = self.cfg.get("speed_zone")
@@ -225,13 +433,15 @@ class IntersectionScenario:
             return got
 
         st = self._stoppability_cfg()
+        lead_of = {l: lst[0].vehicle_id for l, lst in self._lanes(vehicles).items()}
+        is_lead = lambda v: lead_of.get(v.entry_link) == v.vehicle_id          # noqa: E731  같은 차로 맨 앞 차량만 고속 위반 후보 (앞차를 들이받지 않게)
         deferred: dict = {}
         for kind, p in (spec or {}).items():
             k = rng.randint(*p["vehicles"])
             if kind == "run_red_light":
                 # 적색 접근로 차량 중 '멈출 수 없는 속도'(v >= sqrt(2·a_run·d))로 현실적으로 도달 가능한 차량만 위반으로 지정한다.
                 # MORAI NPC 는 신호를 지키므로 위반은 정지선까지 거리 d 가 제동거리보다 짧아야 만들어진다 (README 6단계 실측).
-                red = [v for v in free if v.entry_arm not in green_arms and v.maneuver != "right"]   # 우회전은 아래 별도 유형
+                red = [v for v in free if v.entry_arm not in green_arms and v.maneuver == "straight" and is_lead(v)]   # 고속 회전은 NPC 가 차로를 벗어난다(실측) → 직진만   # 우회전은 아래 별도 유형
                 req = {v.vehicle_id: self._run_red_speed_kph(v, st) for v in red}
                 cand = sorted((v for v in red if req[v.vehicle_id] <= st["run_max_speed_kph"]),
                               key=lambda v: (req[v.vehicle_id], v.vehicle_id))
@@ -245,13 +455,13 @@ class IntersectionScenario:
                                   "traffic_light_ids": [s["id"] for s in self.imap.arms[v.entry_arm].car_signals]}
             elif kind == "right_turn_red_no_stop":
                 # MORAI NPC 는 적색에서도 서지 않고 우회전한다(실측) → 적색 접근로 우회전 차량이 곧 '일시정지 없는 적색 우회전' 위반이 된다.
-                got = take(lambda v: v.entry_arm not in green_arms and v.maneuver == "right", k)
+                got = take(lambda v: v.entry_arm not in green_arms and v.maneuver == "right" and is_lead(v), k)
                 for v in got:
                     v.behavior = {"type": "right_turn_red_no_stop", "arm": v.entry_arm,
                                   "dist_to_stop_line_m": round(self.stop_line_distance_m(v), 2)}
             elif kind == "speeding":
                 # 적색 접근로에서 과속 차량은 의도치 않게 신호도 위반하므로 녹색 접근로 차량만 고른다.
-                got = take(lambda v: v.entry_arm in green_arms, k)
+                got = take(lambda v: v.entry_arm in green_arms and v.maneuver == "straight" and is_lead(v), k)   # 고속 회전 금지(차로 이탈)
                 for v in got:
                     v.target_speed_kph = round(rng.uniform(*p["speed_kph"]), 1)
                     v.behavior = {"type": "speeding", "speed_kph": v.target_speed_kph}
@@ -339,6 +549,8 @@ class IntersectionScenario:
         self._reroute_red_right_turns(vehicles, green, notes)
         self._enforce_stoppability(vehicles, green, notes)
         self._enforce_speed_zone(vehicles, notes)
+        self._enforce_following(vehicles, green, notes)
+        self._resolve_junction_conflicts(vehicles, green, notes)
         # 보행자는 차량의 최종 경로/속도와 신호가 확정된 뒤에 만든다: 보행자 신호가 '보행'인 횡단보도에서만, 의도하지 않은 차량과 겹치지 않게
         ped_signals = self._ped_signal_plan(green)
         self.peds.set_context(self.walk_crosswalks(green), vehicles, green)
@@ -433,6 +645,8 @@ class IntersectionScenario:
                 if geo.obb_intersect(cg, pb):
                     issues.append(f"{vid}: {pid} 와 최소 간격 위반")
             boxes.append((vid, cg))
+        issues.extend(self._validate_following(plan))
+        issues.extend(self._validate_junction_conflicts(plan))
         # 주정차 차량: 이동 경로 밖, 주행가능 영역 안, 이동 차량/보행자와 안 겹침, 구역 판정(zone)이 기록과 같음
         used = {l for v in plan.vehicles for l in v["route_links"]}
         pk = cfg.get("parking", {})
@@ -442,6 +656,12 @@ class IntersectionScenario:
             c = sp.corners(kv["x"], kv["y"], kv["yaw_deg"], size, off)
             if kv["spawn_link"] in used:
                 issues.append(f"{kid}: 주정차 링크 {kv['spawn_link']} 가 이동 차량 경로에 포함됨")
+            rc = float(pk.get("min_route_clearance_m", 0.0))                 # 주정차 차량 뒤로 이동 차량이 오지 않도록: 어떤 이동 경로와도 떨어져 있어야 함
+            for v in plan.vehicles:
+                for lid in v["route_links"]:
+                    if min(geo.point_polyline_dist(q, im.links[lid].points[:, :2]) for q in c) < rc - 1e-6:
+                        issues.append(f"{kid}: 이동 차량 {v['vehicle_id']} 경로({lid})와 너무 가까움")
+                        break
             if im.drivable is not None and not im.drivable.contains_all(
                     geo.box_samples(sp.corners(kv["x"], kv["y"], kv["yaw_deg"], size, off, margin))):
                 issues.append(f"{kid}: 주정차 차량 외곽이 주행가능 영역 밖")

@@ -56,6 +56,7 @@ class LiveRunner:
         self._sleep = sleep
         self._clock = clock
         self.log: list[str] = []
+        self._used_actor_ids: set = set()   # 한 에피소드에서 이미 받은 차량 actor id (서버가 중복 id 를 돌려주는 경우 감지)
         self.rig = CameraRig.from_config(sc.cfg)   # Ego 고정 + 센서셋이 있으면 카메라 가시성 라벨을 붙인다
         self.world_started = False      # 이 인스턴스가 start_world 를 한 번이라도 성공했는가 (배치에서 재사용 판단)
 
@@ -333,7 +334,15 @@ class LiveRunner:
         if actor is None:
             self._say(f"{vid}: spawn 실패")
             return rec
-        rec["spawned"], rec["actor_id"] = True, str(actor.get_id())
+        aid = str(actor.get_id())
+        if aid in self._used_actor_ids:
+            # 서버가 'SUCCESS' 로 답하면서 이미 있는 차량의 id 를 돌려주는 경우가 있다(실측: normal seed 6, 차량 10대째 veh_09 가 veh_00 의 id '1').
+            # 그대로 두면 이 차량의 경로/속도 설정이 먼저 만든 차량에 덮어써지고 기록도 섞인다 → 실패로 처리하고 destroy 는 하지 않는다(같은 actor 를 지워 버림).
+            rec["spawn_error"] = f"duplicate_actor_id:{aid}"
+            self._say(f"{vid}: 서버가 이미 사용 중인 actor id {aid} 를 반환 → spawn 실패로 처리")
+            return rec
+        self._used_actor_ids.add(aid)
+        rec["spawned"], rec["actor_id"] = True, aid
         link = self.sc.imap.links[v["route_links"][0]]
         idx = first_waypoint_ahead(link.points, float(v["s_m"]))
         rec["route_first_waypoint_idx"] = idx
@@ -359,7 +368,13 @@ class LiveRunner:
         if actor is None:
             self._say(f"{kid}: spawn 실패")
             return rec
-        rec["spawned"], rec["actor_id"], rec["_actor"] = True, str(actor.get_id()), actor
+        aid = str(actor.get_id())
+        if aid in self._used_actor_ids:
+            rec["spawn_error"] = f"duplicate_actor_id:{aid}"
+            self._say(f"{kid}: 서버가 이미 사용 중인 actor id {aid} 를 반환 → spawn 실패로 처리")
+            return rec
+        self._used_actor_ids.add(aid)
+        rec["spawned"], rec["actor_id"], rec["_actor"] = True, aid, actor
         return rec
 
     def _release_vehicle(self, rec: dict):
@@ -498,6 +513,37 @@ class LiveRunner:
             rows[aid] = row
         return rows
 
+    # ------------------------------------------------------------------ 경로 끝 차량 제거
+    def _retire_vehicles(self, plan: dict, vrec: dict, rows: dict, t: float):
+        """경로가 끝난 NPC 는 제멋대로 돌아다닌다(실측: 도로 밖 잔디로 나가거나 U턴해 교차로로 되돌아옴) → 경로 끝 직전에 제거한다.
+        제거 조건: (a) 마지막 링크 위에서 링크 끝까지 vehicle_retire_before_end_m 이하, (b) 진출 링크를 지난 뒤 경로 밖 링크로 나감."""
+        if not self.lc.get("vehicle_retire", True):
+            return
+        before = float(self.lc.get("vehicle_retire_before_end_m", 10.0))
+        links = self.sc.imap.links
+        for v in plan["vehicles"]:
+            rec = vrec.get(v["vehicle_id"])
+            if not rec or not rec.get("spawned") or rec.get("retired_t_s") is not None or "_actor" not in rec:
+                continue
+            row = rows.get(rec.get("actor_id") or "")
+            if row is None:
+                continue
+            route, lk = v["route_links"], row.get("link", "")
+            if lk == v["exit_link"] or lk in route[route.index(v["exit_link"]):]:
+                rec["_past_exit"] = True
+            reason = None
+            if lk == route[-1] and math.hypot(row["x"] - links[lk].points[-1, 0], row["y"] - links[lk].points[-1, 1]) <= before:
+                reason = "near_route_end"
+            elif rec.get("_past_exit") and lk not in route:
+                reason = "left_route"
+            if reason:
+                try:
+                    rec["_actor"].destroy()
+                    rec["retired_t_s"], rec["retire_reason"] = round(t, 2), reason
+                except Exception as exc:
+                    rec["retire_error"] = repr(exc)
+                    rec["retired_t_s"] = round(t, 2)
+
     # ------------------------------------------------------------------ 보행자 게이팅 (우연한 양보 위반 방지)
     def _gate_deadline(self, p: dict, duration: float) -> float:
         speed = max(float(p["speed_mps"]), 0.1)
@@ -551,6 +597,7 @@ class LiveRunner:
         report = {"schema": "kcity_intersection_live_v1", "plan_sha256": None, "scenario_type": plan["scenario_type"],
                   "seed": plan["seed"], "map_name": self.lc["map_name"], "duration_s": duration,
                   "ego": ego, "signals": [], "vehicles": [], "pedestrians": [], "errors": []}
+        self._used_actor_ids: set = set()
         vrec: dict = {}
         krec: dict = {}
         prec: dict = {}
@@ -613,6 +660,7 @@ class LiveRunner:
                         if row is not None:
                             samples.setdefault(key, []).append({"t": round(t, 2), **row})
                     self._stop_peds_at_end(prec, rows, t)
+                    self._retire_vehicles(plan, vrec, rows, t)
                     next_poll = t + poll_s
                 self._step_kinematic_peds(prec, rows, t)
                 if t >= duration and not pending:

@@ -27,19 +27,17 @@ route:
 
 # --------------------------------------------------------------------------- 차량
 spawn:
-  upstream_hops: 0                # 진입 링크 상류로 확장할 링크 수 (0=진입 링크만)
-  upstream_allow_junction_links: false   # 상류가 인접 교차로 내부 링크일 때 허용 여부
+  upstream_hops: 1                # 진입 링크 상류로 확장할 링크 수 (0=진입 링크만)
+  upstream_single_straight: true   # 상류 링크가 여러 개면 직진에 가장 가까운 하나만 (합류 충돌 방지)
+  upstream_allow_junction_links: true   # 상류가 인접 교차로 내부 링크일 때 허용 여부
   start_margin_m: 0.5             # 링크 시작점과 차량 후미 사이 최소 여유
   stop_line_margin_m: 0.5         # 정지선(진입 링크 끝)과 차량 전면 사이 최소 여유
   footprint_margin_m: 0.15        # 차량 외곽을 이만큼 부풀려 주행가능영역 포함 검사
   lane_tolerance_m: 0.3           # 차량 꼭짓점이 링크 반폭(width/2)을 넘어도 되는 허용치
   min_bumper_gap_m: 3.0           # 같은 차로/인접 차량 간 최소 범퍼 간격
   max_attempts: 300               # 차량 1대당 위치 샘플링 시도 횟수
-  # 모델 풀: AIMDrive profiles.json 에 실측 크기가 있는 차량만 사용 (없는 모델은 자동 제외)
+  # 모델 풀: AIMDrive profiles.json 에 실측 크기가 있는 차량만 사용 (없는 모델은 자동 제외). MORAI 기본 모델(DEFAULT_*: SEDAN/SUV/WAGON/MPV)은 제외한다(사용자 요청).
   vehicle_models:
-    - DEFAULT_SUV
-    - DEFAULT_WAGON
-    - DEFAULT_MPV
     - 2020_Kia_K5
     - 2020_hyundai_sonata
     - 2019_Toyota_Prius
@@ -128,7 +126,7 @@ parking:
   link_roles: [entry_link, upstream_link, exit_link]   # 이동 경로에 쓰이지 않은 이 역할의 링크 위에 세운다
   min_link_length_m: 8.0
   s_margin_m: 2.0
-  lateral_offsets_m: [1.0, 0.6, 0.3, 0.0]              # 링크 중심선에서 오른쪽으로 이만큼 (가능한 큰 값부터 시도 = 가장자리 주차)
+  lateral_offsets_m: [3.0, 2.6, 2.3, 2.0, 1.7, 1.4, 1.0, 0.6, 0.3, 0.0]              # 링크 중심선에서 오른쪽으로 이만큼 (가능한 큰 값부터 시도 = 가장자리 주차)
   min_route_clearance_m: 2.2                           # 이동 차량 경로 중심선과 주정차 차량 외곽 최소 거리
   min_ped_clearance_m: 1.5
   max_attempts: 300
@@ -139,6 +137,23 @@ speed_zone:
   limit_kph: 30.0
   normal_margin_kph: 2.0
 
+# 같은 차로 앞뒤 차량 간 추돌 방지 (실측 normal 20개 중 3개: 정지 간격(min_bumper_gap)만 보고 spawn 해서 빠른 뒤차가 느린 앞차/적신호 대기열을 들이받음)
+following:
+  min_gap_m: 3.0                  # 뒤차가 앞차와 유지할 최소 범퍼 간격
+  decel_mps2: 4.0                 # 뒤차가 앞차 속도까지 줄일 때 가정하는 감속도
+  stop_queue_gap_m: 3.0           # 적신호 대기열에서 앞차 뒤에 서는 간격
+
+# 교차로 안에서 경로가 교차하는 차량(좌회전 대 반대편 직진, 우회전 대 직진 등)이 같은 시각에 충돌 구간을 지나지 않게 한다
+# (실측: 20개 중 10개에서 교차로 안 외곽 겹침, 최대 1.66 m). 계획 단계에서 일정 속도 모델로 시뮬레이션해 겹치면 늦게 도착하는 비위반 차량을 감속(최저 min_speed)하고, 그래도 안 되면 제거한다.
+junction_conflicts:
+  enabled: true
+  margin_m: 1.0                   # 두 차량 외곽을 각각 margin/2 부풀려 겹침 판정 (= 최소 간격)
+  dt_s: 0.2
+  horizon_s: 30.0
+  slow_factor: 0.85               # 겹칠 때마다 양보 차량 속도를 이 비율로 줄인다
+  min_speed_kph: 5.0
+  max_rounds: 40
+
 stoppability:
   stop_decel_mps2: 7.0
   run_decel_mps2: 12.0
@@ -148,50 +163,50 @@ stoppability:
 
 scenarios:
   normal:
-    vehicles: {count: [4, 8], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    vehicles: {count: [8, 14], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
     pedestrians: {crosswalk: [0, 2], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {}
   signal_violation:
-    vehicles: {count: [4, 8], target_speed_kph: [25, 45], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
+    vehicles: {count: [8, 14], target_speed_kph: [25, 45], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
     pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {run_red_light: {vehicles: [1, 2]}}
   speeding:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
+    vehicles: {count: [7, 12], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
     pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {speeding: {vehicles: [1, 2], speed_kph: [60, 80]}}
   pedestrian_yield_violation:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.4, right: 0.4}}   # 보행자 신호 준수 시 보행 횡단보도를 지나는 건 회전 차량뿐
+    vehicles: {count: [6, 11], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.4, right: 0.4}}   # 보행자 신호 준수 시 보행 횡단보도를 지나는 건 회전 차량뿐
     pedestrians: {crosswalk: [1, 3], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {no_yield_to_pedestrian: {vehicles: [1, 2]}}
   jaywalking:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    vehicles: {count: [7, 12], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
     pedestrians: {crosswalk: [0, 1], jaywalk: [1, 2]}
     signal: {policy: random_axis}
     behavior: {}
   right_turn_violation:
-    vehicles: {count: [4, 7], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.3, left: 0.1, right: 0.6}}
+    vehicles: {count: [8, 13], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.3, left: 0.1, right: 0.6}}
     pedestrians: {crosswalk: [1, 2], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior:
       right_turn_red_no_stop: {vehicles: [1, 2]}
       no_yield_to_pedestrian: {vehicles: [0, 1]}
   illegal_parking:
-    vehicles: {count: [3, 5], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    vehicles: {count: [3, 5], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}   # 주차 가능한 링크가 이동 차량 경로에 막히므로 늘리지 않는다 (6~10 대면 불법 주차가 거의 안 놓임)
     pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {}
     parking: {illegal: [1, 2], legal: [0, 1]}
   pedestrian_waiting:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.3, right: 0.5}}
+    vehicles: {count: [6, 11], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.3, right: 0.5}}
     pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0], waiting: [1, 2]}
     signal: {policy: random_axis}
     behavior: {no_yield_to_waiting_pedestrian: {vehicles: [1, 2]}}
   compound:
-    vehicles: {count: [5, 8], target_speed_kph: [20, 45], maneuver_weights: {straight: 0.3, left: 0.35, right: 0.35}}
+    vehicles: {count: [9, 14], target_speed_kph: [20, 45], maneuver_weights: {straight: 0.3, left: 0.35, right: 0.35}}
     pedestrians: {crosswalk: [1, 2], jaywalk: [1, 2]}
     signal: {policy: random_axis}
     behavior:
@@ -207,7 +222,7 @@ live:
   map_name: R_KR_PG_K-City        # morai_scenario_runner/scenario_runner/config/global.yaml 과 동일 (서버 get_available_maps 에 존재 확인)
   ego_vehicle_model: 2023_Hyundai_Ioniq5
   decision_range_m: 30.0          # AIMDrive npc_decision_range_m 기본값
-  duration_s: 25.0                # 관측 시간 (이후 우리 액터를 정리)
+  duration_s: 30.0                # 관측 시간 (이후 우리 액터를 정리)
   poll_s: 0.2                     # 상태 폴링 주기 (보행자 종점 정지 반응성)
   ped_move_dist_margin_m: 2.0     # move_dist = 경로 길이 + 이 값 (AIMDrive dynamic_obstacle 와 동일 규약)
   ped_stop_margin_m: 0.3          # 종점 이 거리 전에 정지 명령 (명령 지연 보정)
@@ -227,6 +242,8 @@ live:
   # +2.0 m 는 8명이 아직 도로 안. 무단횡단 12명은 끝점이 도로 가장자리라 +0.5 m 부터 도로 밖 → 1.5 m 연장.
   ped_exit_extension_m: {crosswalk: 3.0, jaywalk: 1.5, waiting: 3.0}
   ped_kinematic_z_m: 0.0          # kinematic 이동 때 set_transform 에 넣는 지면 기준 높이
+  vehicle_retire_before_end_m: 10.0   # 경로 끝(마지막 링크 끝)까지 이만큼 남으면 그 차량을 제거한다. 경로가 끝난 NPC 는 제멋대로 돌아다니다 도로 밖(잔디)으로 나가거나 U턴해 교차로로 돌아온다(실측)
+  vehicle_retire: true
   ped_gating: true                # 횡단보도 보행자는 먼저 지나가는 차량이 횡단보도를 벗어난 것을 확인한 뒤 출발 (pedestrians.clean.gate_*)
   ped_spawn_retry_s: 3.0          # 보행자 spawn 이 거부되면(MORAI: 근처에 보행자/차량이 있을 때 'Unknown error') 이 시간 동안 재시도
   ped_spawn_retry_gap_s: 0.3

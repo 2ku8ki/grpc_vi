@@ -272,6 +272,7 @@ class IntersectionMap:
         scfg = self.cfg.get("spawn", {})
         hops = int(scfg.get("upstream_hops", 0))
         allow_j = bool(scfg.get("upstream_allow_junction_links", False))
+        single = bool(scfg.get("upstream_single_straight", True))     # 상류가 여러 링크로 합류하면 합류 충돌이 생기므로 직진에 가장 가까운 하나만 쓴다
         # 진입 링크 + 상류 링크 → 진입 링크까지의 체인
         self.spawn_chain: dict[str, list] = {}
         frontier = []
@@ -282,7 +283,11 @@ class IntersectionMap:
         for _ in range(hops):
             nxt_frontier = []
             for cur in frontier:
-                for p in g.pred.get(cur, []):
+                preds = list(g.pred.get(cur, []))
+                if single and len(preds) > 1:
+                    h = L[cur].heading_start()
+                    preds = [min(preds, key=lambda q: (abs(geo.wrap_deg(h - L[q].heading_end())), q))]
+                for p in preds:
                     pl = L[p]
                     if pl.is_lane_change or p in self.spawn_chain or p in self.junction_links:
                         continue
@@ -291,6 +296,17 @@ class IntersectionMap:
                     self.spawn_chain[p] = [p] + self.spawn_chain[cur]
                     nxt_frontier.append(p)
             frontier = nxt_frontier
+        # 고정 Ego(= CCTV 카메라 위치) 근처를 지나는 상류 링크는 spawn 후보에서 뺀다: 그 링크에서 출발한 차량이 Ego 와 겹치거나 Ego 위로 지나간다.
+        ec = (self.cfg.get("live") or {}).get("ego") or {}
+        fp = ec.get("fixed_pose")
+        if fp:
+            clr = float(ec.get("clearance_from_npc_m", 25.0))
+            e_xy = np.array([float(fp["x"]), float(fp["y"])])
+            entry_set = {e for lst in self.entry_links.values() for e in lst}
+            for lid in [k for k in self.spawn_chain if k not in entry_set]:
+                if float(np.hypot(*(L[lid].points[:, :2] - e_xy).T).min()) < clr:
+                    del self.spawn_chain[lid]
+                    self.ego_excluded_upstream = getattr(self, "ego_excluded_upstream", []) + [lid]
 
         # 경로 전용 링크 (교차로 내부 / 진출 / 진출 이후 연장)
         self.route_ext = set()
