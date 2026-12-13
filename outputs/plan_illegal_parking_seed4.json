@@ -1,0 +1,383 @@
+{
+  "config_sha256": "ea4f7b5d30dec1923ead87437911c5666e703e1b610f7148491c8277f1763a16",
+  "diagnostics": {
+    "green_arms": [
+      "N",
+      "S"
+    ],
+    "parking": {
+      "candidate_links": [
+        "A219BS010383",
+        "A219BS010392"
+      ],
+      "fail_reasons": {
+        "overlap_vehicle": 204,
+        "zone_mismatch_illegal": 100
+      },
+      "placed": {
+        "illegal": 1,
+        "legal": 1
+      },
+      "requested": {
+        "illegal": 2,
+        "legal": 1
+      }
+    },
+    "pedestrians": {
+      "fail_reasons": {},
+      "placed": {
+        "crosswalk": 1,
+        "jaywalk": 0
+      },
+      "requested": {
+        "crosswalk": 1,
+        "jaywalk": 0
+      },
+      "skipped_models": []
+    },
+    "requested": {
+      "crosswalk_peds": 1,
+      "jaywalk_peds": 0,
+      "vehicles": 3
+    },
+    "vehicles": {
+      "fail_reasons": {},
+      "placed": 3,
+      "requested": 3,
+      "skipped_models": []
+    }
+  },
+  "intersection": "kcity_target_intersection",
+  "parked": [
+    {
+      "behavior": {
+        "crosswalk_id": "CW000004",
+        "reasons": [
+          "junction_edge"
+        ],
+        "type": "illegal_parking"
+      },
+      "center_offset_fl_m": [
+        1.336,
+        0.003
+      ],
+      "footprint": [
+        [
+          50.762,
+          1207.035
+        ],
+        [
+          46.393,
+          1209.454
+        ],
+        [
+          45.471,
+          1207.788
+        ],
+        [
+          49.84,
+          1205.37
+        ]
+      ],
+      "lateral_offset_m": 1.0,
+      "model": "DEFAULT_SEDAN",
+      "parking": "illegal",
+      "s_m": 15.726,
+      "size_lwh_m": [
+        4.993,
+        1.904,
+        1.54
+      ],
+      "spawn_link": "A219BS010383",
+      "vehicle_id": "park_00",
+      "x": 46.947,
+      "y": 1208.056,
+      "yaw_deg": -28.971,
+      "z": -0.506,
+      "zone": {
+        "crosswalk_id": "CW000004",
+        "dist_to_crosswalk_m": 0.62,
+        "dist_to_junction_edge_m": 0.0,
+        "reasons": [
+          "junction_edge"
+        ],
+        "restricted": true
+      }
+    },
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.323,
+        -0.004
+      ],
+      "footprint": [
+        [
+          42.739,
+          1211.546
+        ],
+        [
+          38.46,
+          1213.948
+        ],
+        [
+          37.446,
+          1212.141
+        ],
+        [
+          41.725,
+          1209.739
+        ]
+      ],
+      "lateral_offset_m": 1.0,
+      "model": "2020_hyundai_sonata",
+      "parking": "legal",
+      "s_m": 6.578,
+      "size_lwh_m": [
+        4.907,
+        2.072,
+        1.462
+      ],
+      "spawn_link": "A219BS010383",
+      "vehicle_id": "park_01",
+      "x": 38.941,
+      "y": 1212.494,
+      "yaw_deg": -29.313,
+      "z": -0.505,
+      "zone": {
+        "crosswalk_id": "CW000004",
+        "dist_to_crosswalk_m": 9.83,
+        "dist_to_junction_edge_m": 7.65,
+        "reasons": [],
+        "restricted": false
+      }
+    }
+  ],
+  "pedestrians": [
+    {
+      "arm": "E",
+      "conflict": null,
+      "crossing_width_m": 9.6,
+      "crosswalk_id": "CW000002",
+      "distance_m": 9.2,
+      "end": [
+        79.427,
+        1188.781,
+        -0.609
+      ],
+      "heading_deg": -119.5,
+      "kind": "crosswalk",
+      "model": "Man4",
+      "ped_id": "ped_00",
+      "ref_link": null,
+      "ref_s_m": null,
+      "single_crosswalk_id": "B319BS010031",
+      "speed_mps": 1.31,
+      "start": [
+        83.96,
+        1196.791,
+        -0.609
+      ],
+      "start_delay_s": 2.33,
+      "target_vehicle": null
+    }
+  ],
+  "scenario_type": "illegal_parking",
+  "schema": "kcity_intersection_plan_v1",
+  "seed": 4,
+  "signals": [
+    {
+      "arm": "N",
+      "color": 48,
+      "color_name": "straight_green",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010012"
+    },
+    {
+      "arm": "W",
+      "color": 1,
+      "color_name": "red",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010005"
+    },
+    {
+      "arm": "E",
+      "color": 1,
+      "color_name": "red",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010007"
+    },
+    {
+      "arm": "S",
+      "color": 48,
+      "color_name": "straight_green",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010001"
+    }
+  ],
+  "vehicles": [
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.288,
+        0.002
+      ],
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "exit_arm": "N",
+      "exit_link": "A219BS010390",
+      "footprint": [
+        [
+          52.262,
+          1171.163
+        ],
+        [
+          49.977,
+          1167.044
+        ],
+        [
+          51.687,
+          1166.095
+        ],
+        [
+          53.972,
+          1170.215
+        ]
+      ],
+      "junction_link": "A219BS010644",
+      "maneuver": "straight",
+      "model": "DEFAULT_SUV",
+      "route_length_m": 125.04,
+      "route_links": [
+        "A219BS010381",
+        "A219BS010644",
+        "A219BS010390",
+        "A219BS010635",
+        "A219BS010402"
+      ],
+      "s_m": 4.72,
+      "size_lwh_m": [
+        4.71,
+        1.955,
+        1.708
+      ],
+      "spawn_link": "A219BS010381",
+      "target_speed_kph": 21.7,
+      "vehicle_id": "veh_00",
+      "x": 51.352,
+      "y": 1167.502,
+      "yaw_deg": 60.989,
+      "z": -0.481
+    },
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.337,
+        -0.002
+      ],
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "exit_arm": "S",
+      "exit_link": "A219BS010382",
+      "footprint": [
+        [
+          80.691,
+          1228.383
+        ],
+        [
+          82.945,
+          1232.454
+        ],
+        [
+          81.071,
+          1233.492
+        ],
+        [
+          78.817,
+          1229.421
+        ]
+      ],
+      "junction_link": "A219BS010650",
+      "maneuver": "straight",
+      "model": "2021_Hyundai_GV70",
+      "route_length_m": 231.01,
+      "route_links": [
+        "A219BS010389",
+        "A219BS010650",
+        "A219BS010382",
+        "A219BS010671",
+        "A219BS010377"
+      ],
+      "s_m": 1.82,
+      "size_lwh_m": [
+        4.653,
+        2.142,
+        1.646
+      ],
+      "spawn_link": "A219BS010389",
+      "target_speed_kph": 28.0,
+      "vehicle_id": "veh_01",
+      "x": 81.531,
+      "y": 1232.106,
+      "yaw_deg": -118.98,
+      "z": -0.488
+    },
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.278,
+        0.002
+      ],
+      "entry_arm": "E",
+      "entry_link": "A219BS010391",
+      "exit_arm": "W",
+      "exit_link": "A219BS010384",
+      "footprint": [
+        [
+          85.888,
+          1190.274
+        ],
+        [
+          90.024,
+          1187.975
+        ],
+        [
+          91.111,
+          1189.93
+        ],
+        [
+          86.975,
+          1192.23
+        ]
+      ],
+      "junction_link": "A219BS010653",
+      "maneuver": "straight",
+      "model": "2016_Hyundai_Santafe",
+      "route_length_m": 174.93,
+      "route_links": [
+        "A219BS010391",
+        "A219BS010653",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "s_m": 12.689,
+      "size_lwh_m": [
+        4.733,
+        2.237,
+        1.728
+      ],
+      "spawn_link": "A219BS010391",
+      "target_speed_kph": 16.0,
+      "vehicle_id": "veh_02",
+      "x": 89.617,
+      "y": 1189.483,
+      "yaw_deg": 150.928,
+      "z": -0.484
+    }
+  ],
+  "warnings": [
+    "veh_02: 적색 접근로 정지 가능 속도로 제한 32.4→16.0 kph (정지선까지 1.4 m)",
+    "veh_01: 보호구역 제한속도로 속도 제한 34.4→28.0 kph",
+    "주정차(illegal) 2대 요청, 1대만 배치 (원인: {'overlap_vehicle': 204, 'zone_mismatch_illegal': 100})"
+  ]
+}

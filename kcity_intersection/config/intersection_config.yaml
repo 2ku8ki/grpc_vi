@@ -1,0 +1,201 @@
+# K-City 교차로 시나리오 설정.
+# 상대 경로는 이 프로젝트 루트(grpc_vi) 기준. 모든 값은 코드 수정 없이 여기서 바꾼다.
+
+paths:
+  # AIMDrive 저장소 (읽기 전용으로 import 만 한다 — 원본은 수정하지 않음)
+  aimdrive_root: C:/Users/alswo/Desktop/AIMDrive/AIM2026
+  # K-City MGeo. AIMDrive 의 R_KR_PR_K-city_2025 는 대회 코스(Y<=571)라 아래 좌표(Y≈1200)를 덮지 않는다.
+  # R_KR_PG_KATRI 는 이 좌표 1m 이내에 링크가 있고 crosswalk/traffic_light/stoplane/road_mesh 를 포함한다.
+  mgeo_root: C:/Users/alswo/Desktop/morai_scenario_runner/third_party/GT_BEV/R_KR_PG_KATRI
+  output_dir: outputs
+
+intersection:
+  name: kcity_target_intersection
+  # MORAI 에서 직접 확인한 ENU 좌표. "탐색 영역" 용도이며 NPC 생성 좌표로는 쓰지 않는다.
+  reference_points:
+    P1: [94.11, 1182.74, -0.76]
+    P2: [54.66, 1174.87, -0.68]
+    P3: [40.36, 1213.02, -0.71]
+    P4: [83.59, 1224.89, -0.69]
+  roi_margin_m: 6.0               # 시각화/ROI 링크 목록용 여유
+  stop_line_match_m: 3.0          # 진입 노드 ↔ stoplane_marking 최대 거리
+  crosswalk_match_m: 12.0         # arm 앵커 ↔ 횡단보도 중심 최대 거리
+  maneuver_yaw_threshold_deg: 30.0  # 교차로 링크 yaw 변화로 직진/좌/우 검증
+
+route:
+  post_exit_hops: 2               # 진출 링크 이후 직진으로 더 이어 붙일 링크 수 (경로 끝에서 멈추지 않도록)
+
+# --------------------------------------------------------------------------- 차량
+spawn:
+  upstream_hops: 0                # 진입 링크 상류로 확장할 링크 수 (0=진입 링크만)
+  upstream_allow_junction_links: false   # 상류가 인접 교차로 내부 링크일 때 허용 여부
+  start_margin_m: 0.5             # 링크 시작점과 차량 후미 사이 최소 여유
+  stop_line_margin_m: 0.5         # 정지선(진입 링크 끝)과 차량 전면 사이 최소 여유
+  footprint_margin_m: 0.15        # 차량 외곽을 이만큼 부풀려 주행가능영역 포함 검사
+  lane_tolerance_m: 0.3           # 차량 꼭짓점이 링크 반폭(width/2)을 넘어도 되는 허용치
+  min_bumper_gap_m: 3.0           # 같은 차로/인접 차량 간 최소 범퍼 간격
+  max_attempts: 300               # 차량 1대당 위치 샘플링 시도 횟수
+  # 모델 풀: AIMDrive profiles.json 에 실측 크기가 있는 차량만 사용 (없는 모델은 자동 제외)
+  vehicle_models:
+    - DEFAULT_SEDAN
+    - DEFAULT_SUV
+    - DEFAULT_WAGON
+    - DEFAULT_MPV
+    - 2020_Kia_K5
+    - 2020_hyundai_sonata
+    - 2019_Toyota_Prius
+    - 2021_Hyundai_G80
+    - 2016_Hyundai_Santafe
+    - 2020_volvo_xc90
+    - 2021_Hyundai_GV70
+    - 2023_Kia_EV6
+  # 이미 존재하는 Ego/NPC 점유 영역 ([x, y, yaw_deg, length, width] 목록). 라이브 단계에서는 gRPC 상태로 채운다.
+  reserved_footprints: []
+
+# --------------------------------------------------------------------------- 보행자
+pedestrians:
+  # AIMDrive full_loop.yaml dynamic_obstacle_models (live 검증으로 이동 중 삭제되지 않는 모델)
+  models: [Man1, Man2, Man3, Woman1, Woman2, Woman3, Man4, Man5, Boy1, Girl1, Girl2]
+  speed_mps: [1.0, 1.8]           # 보행 속도 범위
+  start_delay_s: [0.0, 6.0]       # 횡단 시작 타이밍 범위 (시나리오 시작 기준)
+  crosswalk_lateral_margin_m: 0.4 # 줄무늬 폭 안쪽 여유
+  crosswalk_start_inset_m: 0.2    # 횡단보도 변 중점에서 안쪽으로 들어간 시작점
+  jaywalk:
+    link_roles: [entry_link, exit_link]   # 이 역할의 링크 위에서 횡단선을 만든다
+    s_margin_m: 3.0                       # 링크 양끝에서 떨어진 최소 거리
+    min_crosswalk_clearance_m: 4.0        # 횡단선과 횡단보도 폴리곤 최소 거리
+    min_junction_clearance_m: 3.0         # 횡단선과 교차로 내부 링크 중심선 최소 거리
+    max_half_width_m: 12.0                # 중심선에서 도로 경계를 찾는 최대 거리
+    edge_inset_m: 0.3                     # 도로 경계에서 도로면 쪽으로 들어간 시작/끝점
+    min_width_m: 3.0
+    max_attempts: 300
+  # no_yield_to_pedestrian: 차량 전용 횡단 보행자. 앞 범퍼가 횡단선 교차점에 도착하기 lead_s 초 전에 보행자가 그 지점을 지난다.
+  # (보행자는 이미 횡단 중이고 차량이 서지 않는 상황. lead 1.5 s × 1~1.8 m/s ≈ 1.5~2.7 m 앞 → 차체 옆을 스치는 정도)
+  yield_conflict:
+    lead_s: 1.5
+    min_start_delay_s: 0.3
+    max_start_delay_s: 12.0
+  min_vehicle_clearance_m: 2.5    # 보행자 시작점/경로 ↔ 차량 초기 외곽 최소 거리
+  min_ped_separation_m: 2.0
+
+# --------------------------------------------------------------------------- 시나리오 프리셋
+# signal.policy:
+#   random_axis : 마주보는 arm 쌍 중 하나만 직진 녹색, 나머지는 적색
+#   all_red     : 전 arm 적색
+# signal color 값은 AIMDrive traffic_light_override.py 상수 (RED=1, STRAIGHT_GREEN=16, LEFT_GREEN=32)
+signal_colors: {red: 1, straight_green: 16, left_green: 32}
+signal_green_includes_left: true   # 녹색 접근로 = 직진+좌회전 녹색 (16|32). false 면 직진만
+
+# 적색 접근로 정지 가능성 — MORAI NPC 실측(2026-12-12, 적색 전 접근로, 속도 30/40/50/60 kph × 정지선까지 4/8/12 m).
+# 필요 감속도 v²/(2d): 8 m/s² 이하는 정지선 앞에서 멈췄고 12 m/s² 이상은 정지선을 넘었다(그 사이는 모호하다).
+# 비위반 차량은 stop_decel 로 속도를 제한하고, 신호위반 차량은 run_decel 이상이 되도록 속도를 올린다.
+# ---- 주정차 (불법주정차 / 합법 주차 음성 샘플) ----
+# zone 값은 *설정 가정*이다 (실제 단속 기준과 일치하는지 확인 필요): 횡단보도 줄무늬 margin 이내 또는 교차로 가장자리(교차로 내부 링크 볼록 껍질) 이내면 금지구역.
+parking:
+  zone: {crosswalk_margin_m: 0.0, junction_edge_m: 5.0}
+  link_roles: [entry_link, upstream_link, exit_link]   # 이동 경로에 쓰이지 않은 이 역할의 링크 위에 세운다
+  min_link_length_m: 8.0
+  s_margin_m: 2.0
+  lateral_offsets_m: [1.0, 0.6, 0.3, 0.0]              # 링크 중심선에서 오른쪽으로 이만큼 (가능한 큰 값부터 시도 = 가장자리 주차)
+  min_route_clearance_m: 2.2                           # 이동 차량 경로 중심선과 주정차 차량 외곽 최소 거리
+  min_ped_clearance_m: 1.5
+  max_attempts: 300
+
+# 어린이 보호구역 제한속도. 속도위반 계획(speeding)이 아닌 차량은 limit - margin 이하로 맞춰 라벨이 우연히 위반이 되지 않게 한다.
+# 적용 구역 = 각 차량 경로의 진입/교차로/진출 링크 (violation_labels). 신호위반 차량은 정지 불가 속도 때문에 이 한도를 넘을 수 있다.
+speed_zone:
+  limit_kph: 30.0
+  normal_margin_kph: 2.0
+
+stoppability:
+  stop_decel_mps2: 7.0
+  run_decel_mps2: 12.0
+  run_max_speed_kph: 75.0     # 이 속도로도 못 넘는(정지선에서 너무 먼) 차량은 신호위반 후보에서 제외
+  min_cap_kph: 5.0
+
+scenarios:
+  normal:
+    vehicles: {count: [4, 8], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    pedestrians: {crosswalk: [0, 2], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior: {}
+  signal_violation:
+    vehicles: {count: [4, 8], target_speed_kph: [25, 45], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
+    pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior: {run_red_light: {vehicles: [1, 2]}}
+  speeding:
+    vehicles: {count: [3, 6], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.7, left: 0.15, right: 0.15}}
+    pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior: {speeding: {vehicles: [1, 2], speed_kph: [60, 80]}}
+  pedestrian_yield_violation:
+    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.4, left: 0.3, right: 0.3}}
+    pedestrians: {crosswalk: [1, 3], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior: {no_yield_to_pedestrian: {vehicles: [1, 2]}}
+  jaywalking:
+    vehicles: {count: [3, 6], target_speed_kph: [20, 40], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    pedestrians: {crosswalk: [0, 1], jaywalk: [1, 2]}
+    signal: {policy: random_axis}
+    behavior: {}
+  right_turn_violation:
+    vehicles: {count: [4, 7], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.3, left: 0.1, right: 0.6}}
+    pedestrians: {crosswalk: [1, 2], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior:
+      right_turn_red_no_stop: {vehicles: [1, 2]}
+      no_yield_to_pedestrian: {vehicles: [0, 1]}
+  illegal_parking:
+    vehicles: {count: [3, 5], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.6, left: 0.2, right: 0.2}}
+    pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0]}
+    signal: {policy: random_axis}
+    behavior: {}
+    parking: {illegal: [1, 2], legal: [0, 1]}
+  compound:
+    vehicles: {count: [5, 8], target_speed_kph: [20, 45], maneuver_weights: {straight: 0.5, left: 0.25, right: 0.25}}
+    pedestrians: {crosswalk: [1, 2], jaywalk: [1, 2]}
+    signal: {policy: random_axis}
+    behavior:
+      run_red_light: {vehicles: [1, 1]}
+      speeding: {vehicles: [1, 1], speed_kph: [60, 80]}
+      no_yield_to_pedestrian: {vehicles: [1, 1]}
+      right_turn_red_no_stop: {vehicles: [0, 1]}
+
+# ---- 6단계: MORAI gRPC 실행 (plan 생성에는 영향 없음; config_sha256 에도 포함되지 않도록 아래 live 는 별도 취급) ----
+live:
+  grpc: {host: 127.0.0.1, port: 7789, client_key: kcity_intersection}   # client_key: destroy_all_actors 가 이 키의 액터만 지운다
+  grpc_src: C:/Users/alswo/Desktop/morai_scenario_runner/third_party/grpc_inha_univ/src
+  map_name: R_KR_PG_K-City        # morai_scenario_runner/scenario_runner/config/global.yaml 과 동일 (서버 get_available_maps 에 존재 확인)
+  ego_vehicle_model: 2023_Hyundai_Ioniq5
+  decision_range_m: 30.0          # AIMDrive npc_decision_range_m 기본값
+  duration_s: 25.0                # 관측 시간 (이후 우리 액터를 정리)
+  poll_s: 0.2                     # 상태 폴링 주기 (보행자 종점 정지 반응성)
+  ped_move_dist_margin_m: 2.0     # move_dist = 경로 길이 + 이 값 (AIMDrive dynamic_obstacle 와 동일 규약)
+  ped_stop_margin_m: 0.3          # 종점 이 거리 전에 정지 명령 (명령 지연 보정)
+  ped_arrive_tol_m: 1.5           # 종점과 이 거리 이내면 도착
+  # 보행자 이동 방식. 실측: 이 MORAI 에서 속도 명령은 받지만(걷는 모션은 나옴) 위치가 변하지 않는 경우가 있다.
+  ped_locomotion: auto            # auto = 자체 보행이 안 되면 set_transform 이동으로 전환 / native / kinematic
+  ped_native_check_s: 0.6         # spawn 후 이 시간 안에 계획 진행량의 ped_native_min_ratio 도 못 걸으면 전환
+  ped_native_min_ratio: 0.25
+  ped_step_s: 0.05                # kinematic 이동 갱신 주기 (set_transform RPC)
+  signal_impulse: true            # true=일시 설정, false=영구 (proto TrafficLightStateParam.is_impulse)
+  signal_verify_timeout_s: 2.0    # 설정은 다음 프레임에 반영 → 즉시 readback 은 이전 값일 수 있어 이 시간까지 폴링
+  violations:                     # 관측 기반 위반 판정 규칙 (violation_labels.DEFAULTS 와 같은 키)
+    # 제한속도는 top-level speed_zone.limit_kph 를 쓴다 (계획 생성과 판정이 같은 값을 보도록).
+    speed_tolerance_kph: 0.0
+    yield_ped_on_crosswalk_margin_m: 1.0   # 횡단보도 줄무늬로부터 이 거리 안이면 '횡단보도 위'
+    yield_min_vehicle_kph: 5.0             # 차량이 이 속도 이상이면 서행 정지가 아니라 통과로 본다
+    yield_min_ped_kph: 0.5
+    park_min_stationary_s: 10.0            # 금지구역에서 이 시간 이상 정지해 있으면 불법주정차. 실제 단속 시간(분 단위)은 시뮬 25 s 에 못 담아 짧게 둔 '설정 가정'
+  ego:                            # Ego 는 교차로에서 충분히 떨어진 도로 위에 정지 상태로 둔다
+    # CCTV 카메라(Camera_1)는 Ego 기준 상대 위치에 붙어 있다 → Ego pose 가 곧 카메라 위치. 아래 값은 MORAI 에서
+    # 사용자가 카메라를 맞춘 상태의 Ego 를 gRPC 로 읽은 값(2026-12-12). null 이면 자동 선택(min_distance/clearance 사용).
+    fixed_pose: {x: 37.196, y: 1142.174, z: -0.320, yaw_deg: 60.911}
+    # MORAI 센서 설정(Ego 기준): 참고/오버레이용 기록일 뿐 MORAI 에 설정하지 않는다.
+    camera_offset: {x: 50.0, y: -8.0, z: 26.0, roll: 0.0, pitch: 70.0, yaw: 20.0}
+    min_distance_from_junction_m: 60.0
+    clearance_from_npc_m: 25.0
+
+random:
+  seed: 42                        # CLI --seed 로 덮어쓴다. 같은 seed + 같은 설정 = 같은 시나리오

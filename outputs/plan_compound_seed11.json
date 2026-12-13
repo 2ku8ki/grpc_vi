@@ -1,0 +1,513 @@
+{
+  "config_sha256": "d6d2297a1b2cf9e26627063c452e525e14d926f41ee879f9206dfe360a574d81",
+  "diagnostics": {
+    "green_arms": [
+      "N",
+      "S"
+    ],
+    "pedestrians": {
+      "fail_reasons": {
+        "jaywalk_too_close_to_vehicle": 82,
+        "near_crosswalk": 5,
+        "near_junction_link": 5
+      },
+      "placed": {
+        "crosswalk": 2,
+        "jaywalk": 2
+      },
+      "requested": {
+        "crosswalk": 2,
+        "jaywalk": 2
+      },
+      "skipped_models": []
+    },
+    "requested": {
+      "crosswalk_peds": 2,
+      "jaywalk_peds": 2,
+      "vehicles": 7
+    },
+    "vehicles": {
+      "fail_reasons": {
+        "overlap_vehicle": 351
+      },
+      "placed": 6,
+      "requested": 7,
+      "skipped_models": [],
+      "unplaced": [
+        "veh_06"
+      ]
+    }
+  },
+  "intersection": "kcity_target_intersection",
+  "pedestrians": [
+    {
+      "arm": "N",
+      "crossing_width_m": 10.74,
+      "crosswalk_id": "CW000003",
+      "distance_m": 10.34,
+      "end": [
+        78.956,
+        1208.967,
+        -0.597
+      ],
+      "heading_deg": -28.97,
+      "kind": "crosswalk",
+      "model": "Woman1",
+      "ped_id": "ped_00",
+      "ref_link": null,
+      "ref_s_m": null,
+      "single_crosswalk_id": "B319BS010029",
+      "speed_mps": 1.16,
+      "start": [
+        69.915,
+        1213.973,
+        -0.597
+      ],
+      "start_delay_s": 3.2
+    },
+    {
+      "arm": "W",
+      "crossing_width_m": 6.2,
+      "crosswalk_id": "CW000004",
+      "distance_m": 5.8,
+      "end": [
+        56.15,
+        1209.553,
+        -0.56
+      ],
+      "heading_deg": 59.88,
+      "kind": "crosswalk",
+      "model": "Girl2",
+      "ped_id": "ped_01",
+      "ref_link": null,
+      "ref_s_m": null,
+      "single_crosswalk_id": "B319BS010015",
+      "speed_mps": 1.25,
+      "start": [
+        53.237,
+        1204.532,
+        -0.56
+      ],
+      "start_delay_s": 3.53
+    },
+    {
+      "arm": "W",
+      "crossing_width_m": 8.3,
+      "crosswalk_id": null,
+      "distance_m": 7.7,
+      "end": [
+        35.439,
+        1213.185,
+        -0.504
+      ],
+      "heading_deg": -118.8,
+      "kind": "jaywalk",
+      "model": "Man2",
+      "ped_id": "ped_02",
+      "ref_link": "A219BS010383",
+      "ref_s_m": 3.17,
+      "single_crosswalk_id": null,
+      "speed_mps": 1.43,
+      "start": [
+        39.149,
+        1219.932,
+        -0.504
+      ],
+      "start_delay_s": 5.94
+    },
+    {
+      "arm": "E",
+      "crossing_width_m": 13.1,
+      "crosswalk_id": null,
+      "distance_m": 12.5,
+      "end": [
+        90.584,
+        1194.093,
+        -0.483
+      ],
+      "heading_deg": 61.01,
+      "kind": "jaywalk",
+      "model": "Man4",
+      "ped_id": "ped_03",
+      "ref_link": "A219BS010391",
+      "ref_s_m": 14.08,
+      "single_crosswalk_id": null,
+      "speed_mps": 1.43,
+      "start": [
+        84.526,
+        1183.159,
+        -0.483
+      ],
+      "start_delay_s": 1.95
+    }
+  ],
+  "scenario_type": "compound",
+  "schema": "kcity_intersection_plan_v1",
+  "seed": 11,
+  "signals": [
+    {
+      "arm": "N",
+      "color": 16,
+      "color_name": "straight_green",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010012"
+    },
+    {
+      "arm": "W",
+      "color": 1,
+      "color_name": "red",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010005"
+    },
+    {
+      "arm": "E",
+      "color": 1,
+      "color_name": "red",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010007"
+    },
+    {
+      "arm": "S",
+      "color": 16,
+      "color_name": "straight_green",
+      "controller": "IntTL7",
+      "traffic_light_id": "C119BS010001"
+    }
+  ],
+  "vehicles": [
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.4,
+        0.004
+      ],
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "exit_arm": "W",
+      "exit_link": "A219BS010384",
+      "footprint": [
+        [
+          57.038,
+          1180.011
+        ],
+        [
+          54.618,
+          1175.643
+        ],
+        [
+          56.516,
+          1174.591
+        ],
+        [
+          58.937,
+          1178.959
+        ]
+      ],
+      "junction_link": "A219BS010646",
+      "maneuver": "left",
+      "model": "2020_volvo_xc90",
+      "route_length_m": 177.16,
+      "route_links": [
+        "A219BS010381",
+        "A219BS010646",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "s_m": 14.521,
+      "size_lwh_m": [
+        4.993,
+        2.171,
+        1.758
+      ],
+      "spawn_link": "A219BS010381",
+      "target_speed_kph": 31.4,
+      "vehicle_id": "veh_00",
+      "x": 56.102,
+      "y": 1176.074,
+      "yaw_deg": 61.004,
+      "z": -0.474
+    },
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.326,
+        0.0
+      ],
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "exit_arm": "E",
+      "exit_link": "A219BS010392",
+      "footprint": [
+        [
+          52.605,
+          1171.909
+        ],
+        [
+          50.391,
+          1167.917
+        ],
+        [
+          52.212,
+          1166.907
+        ],
+        [
+          54.426,
+          1170.899
+        ]
+      ],
+      "junction_link": "A219BS010645",
+      "maneuver": "right",
+      "model": "2019_Toyota_Prius",
+      "route_length_m": 160.19,
+      "route_links": [
+        "A219BS010381",
+        "A219BS010645",
+        "A219BS010392",
+        "A219BS010661",
+        "A219BS010393"
+      ],
+      "s_m": 5.573,
+      "size_lwh_m": [
+        4.565,
+        2.082,
+        1.523
+      ],
+      "spawn_link": "A219BS010381",
+      "target_speed_kph": 42.3,
+      "vehicle_id": "veh_01",
+      "x": 51.765,
+      "y": 1168.248,
+      "yaw_deg": 60.989,
+      "z": -0.48
+    },
+    {
+      "behavior": {
+        "crosswalk_id": "CW000004",
+        "ped_id": "ped_01",
+        "type": "no_yield_to_pedestrian"
+      },
+      "center_offset_fl_m": [
+        1.402,
+        0.007
+      ],
+      "entry_arm": "E",
+      "entry_link": "A219BS010391",
+      "exit_arm": "W",
+      "exit_link": "A219BS010384",
+      "footprint": [
+        [
+          90.34,
+          1187.903
+        ],
+        [
+          94.454,
+          1185.629
+        ],
+        [
+          95.444,
+          1187.42
+        ],
+        [
+          91.33,
+          1189.694
+        ]
+      ],
+      "junction_link": "A219BS010653",
+      "maneuver": "straight",
+      "model": "2023_Kia_EV6",
+      "route_length_m": 174.93,
+      "route_links": [
+        "A219BS010391",
+        "A219BS010653",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "s_m": 7.54,
+      "size_lwh_m": [
+        4.701,
+        2.046,
+        1.615
+      ],
+      "spawn_link": "A219BS010391",
+      "target_speed_kph": 36.9,
+      "vehicle_id": "veh_02",
+      "x": 94.123,
+      "y": 1186.989,
+      "yaw_deg": 151.067,
+      "z": -0.493
+    },
+    {
+      "behavior": null,
+      "center_offset_fl_m": [
+        1.326,
+        0.0
+      ],
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "exit_arm": "W",
+      "exit_link": "A219BS010384",
+      "footprint": [
+        [
+          75.984,
+          1219.994
+        ],
+        [
+          78.203,
+          1223.984
+        ],
+        [
+          76.383,
+          1224.996
+        ],
+        [
+          74.164,
+          1221.006
+        ]
+      ],
+      "junction_link": "A219BS010651",
+      "maneuver": "right",
+      "model": "2019_Toyota_Prius",
+      "route_length_m": 165.84,
+      "route_links": [
+        "A219BS010389",
+        "A219BS010651",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "s_m": 11.492,
+      "size_lwh_m": [
+        4.565,
+        2.082,
+        1.523
+      ],
+      "spawn_link": "A219BS010389",
+      "target_speed_kph": 25.7,
+      "vehicle_id": "veh_03",
+      "x": 76.828,
+      "y": 1223.654,
+      "yaw_deg": -119.077,
+      "z": -0.474
+    },
+    {
+      "behavior": {
+        "arm": "W",
+        "traffic_light_ids": [
+          "C119BS010005"
+        ],
+        "type": "run_red_light"
+      },
+      "center_offset_fl_m": [
+        1.333,
+        -0.003
+      ],
+      "entry_arm": "W",
+      "entry_link": "A219BS010383",
+      "exit_arm": "E",
+      "exit_link": "A219BS010392",
+      "footprint": [
+        [
+          44.587,
+          1211.524
+        ],
+        [
+          40.597,
+          1213.743
+        ],
+        [
+          39.718,
+          1212.161
+        ],
+        [
+          43.708,
+          1209.943
+        ]
+      ],
+      "junction_link": "A219BS010647",
+      "maneuver": "straight",
+      "model": "DEFAULT_WAGON",
+      "route_length_m": 165.77,
+      "route_links": [
+        "A219BS010383",
+        "A219BS010647",
+        "A219BS010392",
+        "A219BS010661",
+        "A219BS010393"
+      ],
+      "s_m": 8.364,
+      "size_lwh_m": [
+        4.565,
+        1.81,
+        1.517
+      ],
+      "spawn_link": "A219BS010383",
+      "target_speed_kph": 33.8,
+      "vehicle_id": "veh_04",
+      "x": 40.989,
+      "y": 1212.493,
+      "yaw_deg": -29.068,
+      "z": -0.507
+    },
+    {
+      "behavior": {
+        "speed_kph": 78.8,
+        "type": "speeding"
+      },
+      "center_offset_fl_m": [
+        1.402,
+        0.007
+      ],
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "exit_arm": "W",
+      "exit_link": "A219BS010384",
+      "footprint": [
+        [
+          80.037,
+          1227.307
+        ],
+        [
+          82.326,
+          1231.413
+        ],
+        [
+          80.538,
+          1232.41
+        ],
+        [
+          78.249,
+          1228.304
+        ]
+      ],
+      "junction_link": "A219BS010651",
+      "maneuver": "right",
+      "model": "2023_Kia_EV6",
+      "route_length_m": 165.84,
+      "route_links": [
+        "A219BS010389",
+        "A219BS010651",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "s_m": 2.986,
+      "size_lwh_m": [
+        4.701,
+        2.046,
+        1.615
+      ],
+      "spawn_link": "A219BS010389",
+      "target_speed_kph": 78.8,
+      "vehicle_id": "veh_05",
+      "x": 80.965,
+      "y": 1231.087,
+      "yaw_deg": -119.14,
+      "z": -0.478
+    }
+  ],
+  "warnings": [
+    "차량 7대 요청, 6대만 배치 (원인: {'overlap_vehicle': 351})"
+  ]
+}

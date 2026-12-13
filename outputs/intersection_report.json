@@ -1,0 +1,1400 @@
+{
+  "intersection": "kcity_target_intersection",
+  "mgeo_root": "C:\\Users\\alswo\\Desktop\\morai_scenario_runner\\third_party\\GT_BEV\\R_KR_PG_KATRI",
+  "reference_points": {
+    "P1": [
+      94.11,
+      1182.74,
+      -0.76
+    ],
+    "P2": [
+      54.66,
+      1174.87,
+      -0.68
+    ],
+    "P3": [
+      40.36,
+      1213.02,
+      -0.71
+    ],
+    "P4": [
+      83.59,
+      1224.89,
+      -0.69
+    ]
+  },
+  "center_xy": [
+    66.84,
+    1199.61
+  ],
+  "road_id": {
+    "values": [],
+    "note": "MGeo 의 모든 link/surface_marking/traffic_light/traffic_sign 의 road_id 가 빈 문자열이고 road_set.json 이 없어 Road ID 는 존재하지 않는다. 값을 만들어 내지 않았다. 대신 link_id 와 교차로 내부 링크 묶음(junction_links)으로 식별한다."
+  },
+  "junction_links": [
+    {
+      "link_id": "A219BS010644",
+      "from_node": "A119BS010171",
+      "to_node": "A119BS010235",
+      "link_type": "1",
+      "length_m": 37.47,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 60.9,
+      "yaw_end_deg": 60.9,
+      "start_xyz": [
+        58.81,
+        1180.97,
+        -0.47
+      ],
+      "end_xyz": [
+        77.02,
+        1213.71,
+        -0.47
+      ],
+      "n_centerline_points": 76,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010645",
+      "from_node": "A119BS010171",
+      "to_node": "A119BS010241",
+      "link_type": "1",
+      "length_m": 29.01,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 58.2,
+      "yaw_end_deg": -21.5,
+      "start_xyz": [
+        58.81,
+        1180.97,
+        -0.47
+      ],
+      "end_xyz": [
+        81.49,
+        1189.97,
+        -0.54
+      ],
+      "n_centerline_points": 60,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010646",
+      "from_node": "A119BS010171",
+      "to_node": "A119BS010238",
+      "link_type": "1",
+      "length_m": 36.55,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 62.4,
+      "yaw_end_deg": 148.8,
+      "start_xyz": [
+        58.81,
+        1180.97,
+        -0.47
+      ],
+      "end_xyz": [
+        53.17,
+        1209.84,
+        -0.55
+      ],
+      "n_centerline_points": 75,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010647",
+      "from_node": "A119BS010166",
+      "to_node": "A119BS010241",
+      "link_type": "1",
+      "length_m": 36.7,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -29.1,
+      "yaw_end_deg": -29.1,
+      "start_xyz": [
+        49.43,
+        1207.83,
+        -0.5
+      ],
+      "end_xyz": [
+        81.49,
+        1189.97,
+        -0.54
+      ],
+      "n_centerline_points": 75,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010648",
+      "from_node": "A119BS010166",
+      "to_node": "A119BS010235",
+      "link_type": "1",
+      "length_m": 34.76,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -27.3,
+      "yaw_end_deg": 55.6,
+      "start_xyz": [
+        49.43,
+        1207.83,
+        -0.5
+      ],
+      "end_xyz": [
+        77.02,
+        1213.71,
+        -0.47
+      ],
+      "n_centerline_points": 71,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010649",
+      "from_node": "A119BS010166",
+      "to_node": "A119BS010245",
+      "link_type": "1",
+      "length_m": 29.51,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -33.3,
+      "yaw_end_deg": -117.6,
+      "start_xyz": [
+        49.43,
+        1207.83,
+        -0.5
+      ],
+      "end_xyz": [
+        55.58,
+        1185.41,
+        -0.54
+      ],
+      "n_centerline_points": 61,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010650",
+      "from_node": "A119BS010161",
+      "to_node": "A119BS010245",
+      "link_type": "1",
+      "length_m": 37.38,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -119.1,
+      "yaw_end_deg": -119.0,
+      "start_xyz": [
+        73.74,
+        1218.08,
+        -0.54
+      ],
+      "end_xyz": [
+        55.58,
+        1185.41,
+        -0.54
+      ],
+      "n_centerline_points": 76,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010651",
+      "from_node": "A119BS010161",
+      "to_node": "A119BS010238",
+      "link_type": "1",
+      "length_m": 27.48,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -120.3,
+      "yaw_end_deg": 156.3,
+      "start_xyz": [
+        73.74,
+        1218.08,
+        -0.54
+      ],
+      "end_xyz": [
+        53.17,
+        1209.84,
+        -0.55
+      ],
+      "n_centerline_points": 56,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010652",
+      "from_node": "A119BS010161",
+      "to_node": "A119BS010241",
+      "link_type": "1",
+      "length_m": 35.32,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": -115.7,
+      "yaw_end_deg": -31.6,
+      "start_xyz": [
+        73.74,
+        1218.08,
+        -0.54
+      ],
+      "end_xyz": [
+        81.49,
+        1189.97,
+        -0.54
+      ],
+      "n_centerline_points": 72,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010653",
+      "from_node": "A119BS010167",
+      "to_node": "A119BS010238",
+      "link_type": "1",
+      "length_m": 36.68,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 150.8,
+      "yaw_end_deg": 150.8,
+      "start_xyz": [
+        85.19,
+        1191.94,
+        -0.52
+      ],
+      "end_xyz": [
+        53.17,
+        1209.84,
+        -0.55
+      ],
+      "n_centerline_points": 75,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010654",
+      "from_node": "A119BS010167",
+      "to_node": "A119BS010235",
+      "link_type": "1",
+      "length_m": 26.79,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 147.0,
+      "yaw_end_deg": 74.0,
+      "start_xyz": [
+        85.19,
+        1191.94,
+        -0.52
+      ],
+      "end_xyz": [
+        77.02,
+        1213.71,
+        -0.47
+      ],
+      "n_centerline_points": 55,
+      "road_id": ""
+    },
+    {
+      "link_id": "A219BS010655",
+      "from_node": "A119BS010167",
+      "to_node": "A119BS010245",
+      "link_type": "1",
+      "length_m": 36.56,
+      "width_m": 3.5,
+      "max_speed": 60,
+      "yaw_start_deg": 151.6,
+      "yaw_end_deg": -123.1,
+      "start_xyz": [
+        85.19,
+        1191.94,
+        -0.52
+      ],
+      "end_xyz": [
+        55.58,
+        1185.41,
+        -0.54
+      ],
+      "n_centerline_points": 75,
+      "road_id": ""
+    }
+  ],
+  "entry_nodes": [
+    "A119BS010161",
+    "A119BS010166",
+    "A119BS010167",
+    "A119BS010171"
+  ],
+  "exit_nodes": [
+    "A119BS010235",
+    "A119BS010238",
+    "A119BS010241",
+    "A119BS010245"
+  ],
+  "arms": [
+    {
+      "name": "N",
+      "bearing_deg": 69.5,
+      "entry_node": "A119BS010161",
+      "exit_node": "A119BS010235",
+      "entry_node_xyz": [
+        73.74,
+        1218.08,
+        -0.54
+      ],
+      "entry_links": [
+        {
+          "link_id": "A219BS010389",
+          "from_node": "A119BS010234",
+          "to_node": "A119BS010161",
+          "link_type": "6",
+          "length_m": 17.86,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": -118.7,
+          "yaw_end_deg": -118.4,
+          "start_xyz": [
+            82.41,
+            1233.7,
+            -0.55
+          ],
+          "end_xyz": [
+            73.74,
+            1218.08,
+            -0.54
+          ],
+          "n_centerline_points": 37,
+          "road_id": ""
+        }
+      ],
+      "exit_links": [
+        {
+          "link_id": "A219BS010390",
+          "from_node": "A119BS010235",
+          "to_node": "A119BS010162",
+          "link_type": "6",
+          "length_m": 17.78,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": 60.9,
+          "yaw_end_deg": 61.4,
+          "start_xyz": [
+            77.02,
+            1213.71,
+            -0.47
+          ],
+          "end_xyz": [
+            85.64,
+            1229.26,
+            -0.51
+          ],
+          "n_centerline_points": 37,
+          "road_id": ""
+        }
+      ],
+      "stop_line": {
+        "idx": "B219BS010011",
+        "dist_to_entry_node_m": 0.0,
+        "points": [
+          [
+            75.47,
+            1217.14,
+            -0.51
+          ],
+          [
+            73.74,
+            1218.08,
+            -0.54
+          ],
+          [
+            71.95,
+            1219.06,
+            -0.57
+          ]
+        ]
+      },
+      "node_on_stop_line": true,
+      "car_traffic_lights": [
+        {
+          "id": "C119BS010012",
+          "point": [
+            71.13,
+            1210.43,
+            5.47
+          ],
+          "heading": 61.595200000000006,
+          "sub_type": [
+            "red",
+            "yellow",
+            "left",
+            "straight"
+          ],
+          "link_ids": [
+            "A219BS010651",
+            "A219BS010650",
+            "A219BS010652"
+          ],
+          "controller": "IntTL7",
+          "synced_group": "SSN000019"
+        }
+      ],
+      "crosswalk": "CW000003"
+    },
+    {
+      "name": "W",
+      "bearing_deg": 154.7,
+      "entry_node": "A119BS010166",
+      "exit_node": "A119BS010238",
+      "entry_node_xyz": [
+        49.43,
+        1207.83,
+        -0.5
+      ],
+      "entry_links": [
+        {
+          "link_id": "A219BS010383",
+          "from_node": "A119BS010239",
+          "to_node": "A119BS010166",
+          "link_type": "6",
+          "length_m": 18.01,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": -28.7,
+          "yaw_end_deg": -28.4,
+          "start_xyz": [
+            33.68,
+            1216.55,
+            -0.56
+          ],
+          "end_xyz": [
+            49.43,
+            1207.83,
+            -0.5
+          ],
+          "n_centerline_points": 38,
+          "road_id": ""
+        }
+      ],
+      "exit_links": [
+        {
+          "link_id": "A219BS010384",
+          "from_node": "A119BS010238",
+          "to_node": "A119BS010165",
+          "link_type": "6",
+          "length_m": 18.36,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": 151.9,
+          "yaw_end_deg": 150.8,
+          "start_xyz": [
+            53.17,
+            1209.84,
+            -0.55
+          ],
+          "end_xyz": [
+            37.09,
+            1218.7,
+            -0.55
+          ],
+          "n_centerline_points": 38,
+          "road_id": ""
+        }
+      ],
+      "stop_line": {
+        "idx": "B219BS010005",
+        "dist_to_entry_node_m": 0.0,
+        "points": [
+          [
+            50.27,
+            1209.28,
+            -0.48
+          ],
+          [
+            49.43,
+            1207.83,
+            -0.5
+          ],
+          [
+            48.53,
+            1206.29,
+            -0.53
+          ]
+        ]
+      },
+      "node_on_stop_line": true,
+      "car_traffic_lights": [
+        {
+          "id": "C119BS010005",
+          "point": [
+            54.546,
+            1204.734,
+            5.41
+          ],
+          "heading": 151.6403,
+          "sub_type": [
+            "red",
+            "yellow",
+            "left",
+            "straight"
+          ],
+          "link_ids": [
+            "A219BS010649",
+            "A219BS010648",
+            "A219BS010647"
+          ],
+          "controller": "IntTL7",
+          "synced_group": "SSN000020"
+        }
+      ],
+      "crosswalk": "CW000004"
+    },
+    {
+      "name": "E",
+      "bearing_deg": -22.7,
+      "entry_node": "A119BS010167",
+      "exit_node": "A119BS010241",
+      "entry_node_xyz": [
+        85.19,
+        1191.94,
+        -0.52
+      ],
+      "entry_links": [
+        {
+          "link_id": "A219BS010391",
+          "from_node": "A119BS010240",
+          "to_node": "A119BS010167",
+          "link_type": "6",
+          "length_m": 17.75,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": 150.5,
+          "yaw_end_deg": 151.1,
+          "start_xyz": [
+            100.72,
+            1183.34,
+            -0.5
+          ],
+          "end_xyz": [
+            85.19,
+            1191.94,
+            -0.52
+          ],
+          "n_centerline_points": 37,
+          "road_id": ""
+        }
+      ],
+      "exit_links": [
+        {
+          "link_id": "A219BS010392",
+          "from_node": "A119BS010241",
+          "to_node": "A119BS010168",
+          "link_type": "6",
+          "length_m": 16.74,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": -28.9,
+          "yaw_end_deg": -28.8,
+          "start_xyz": [
+            81.49,
+            1189.97,
+            -0.54
+          ],
+          "end_xyz": [
+            96.14,
+            1181.88,
+            -0.54
+          ],
+          "n_centerline_points": 35,
+          "road_id": ""
+        }
+      ],
+      "stop_line": {
+        "idx": "B219BS010137",
+        "dist_to_entry_node_m": 0.0,
+        "points": [
+          [
+            84.34,
+            1190.45,
+            -0.49
+          ],
+          [
+            85.19,
+            1191.94,
+            -0.52
+          ],
+          [
+            86.1,
+            1193.53,
+            -0.58
+          ],
+          [
+            86.35,
+            1193.95,
+            -0.59
+          ],
+          [
+            87.11,
+            1195.31,
+            -0.62
+          ]
+        ]
+      },
+      "node_on_stop_line": true,
+      "car_traffic_lights": [
+        {
+          "id": "C119BS010007",
+          "point": [
+            79.193,
+            1197.157,
+            5.388
+          ],
+          "heading": -28.938800000000015,
+          "sub_type": [
+            "red",
+            "yellow",
+            "left",
+            "straight"
+          ],
+          "link_ids": [
+            "A219BS010655",
+            "A219BS010653",
+            "A219BS010654"
+          ],
+          "controller": "IntTL7",
+          "synced_group": "SSN000018"
+        }
+      ],
+      "crosswalk": "CW000002"
+    },
+    {
+      "name": "S",
+      "bearing_deg": -113.3,
+      "entry_node": "A119BS010171",
+      "exit_node": "A119BS010245",
+      "entry_node_xyz": [
+        58.81,
+        1180.97,
+        -0.47
+      ],
+      "entry_links": [
+        {
+          "link_id": "A219BS010381",
+          "from_node": "A119BS010244",
+          "to_node": "A119BS010171",
+          "link_type": "6",
+          "length_m": 20.11,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": 62.0,
+          "yaw_end_deg": 60.9,
+          "start_xyz": [
+            49.12,
+            1163.34,
+            -0.5
+          ],
+          "end_xyz": [
+            58.81,
+            1180.97,
+            -0.47
+          ],
+          "n_centerline_points": 42,
+          "road_id": ""
+        }
+      ],
+      "exit_links": [
+        {
+          "link_id": "A219BS010382",
+          "from_node": "A119BS010245",
+          "to_node": "A119BS010172",
+          "link_type": "6",
+          "length_m": 21.58,
+          "width_m": 3.5,
+          "max_speed": 60,
+          "yaw_start_deg": -118.9,
+          "yaw_end_deg": -119.7,
+          "start_xyz": [
+            55.58,
+            1185.41,
+            -0.54
+          ],
+          "end_xyz": [
+            45.11,
+            1166.54,
+            -0.49
+          ],
+          "n_centerline_points": 45,
+          "road_id": ""
+        }
+      ],
+      "stop_line": {
+        "idx": "B219BS010008",
+        "dist_to_entry_node_m": 0.0,
+        "points": [
+          [
+            62.68,
+            1178.77,
+            -0.6
+          ],
+          [
+            61.0,
+            1179.73,
+            -0.52
+          ],
+          [
+            60.56,
+            1179.98,
+            -0.49
+          ],
+          [
+            58.81,
+            1180.97,
+            -0.47
+          ],
+          [
+            57.06,
+            1181.96,
+            -0.45
+          ]
+        ]
+      },
+      "node_on_stop_line": true,
+      "car_traffic_lights": [
+        {
+          "id": "C119BS010001",
+          "point": [
+            62.844,
+            1185.977,
+            5.454
+          ],
+          "heading": 240.87353,
+          "sub_type": [
+            "red",
+            "yellow",
+            "left",
+            "straight"
+          ],
+          "link_ids": [
+            "A219BS010644",
+            "A219BS010646",
+            "A219BS010645"
+          ],
+          "controller": "IntTL7",
+          "synced_group": "SSN000021"
+        }
+      ],
+      "crosswalk": "CW000001"
+    }
+  ],
+  "movements": [
+    {
+      "entry_arm": "E",
+      "entry_link": "A219BS010391",
+      "junction_link": "A219BS010655",
+      "exit_link": "A219BS010382",
+      "exit_arm": "S",
+      "maneuver": "left",
+      "geometric_check": "left",
+      "yaw_delta_deg": 85.3,
+      "consistent": true
+    },
+    {
+      "entry_arm": "E",
+      "entry_link": "A219BS010391",
+      "junction_link": "A219BS010654",
+      "exit_link": "A219BS010390",
+      "exit_arm": "N",
+      "maneuver": "right",
+      "geometric_check": "right",
+      "yaw_delta_deg": -73.0,
+      "consistent": true
+    },
+    {
+      "entry_arm": "E",
+      "entry_link": "A219BS010391",
+      "junction_link": "A219BS010653",
+      "exit_link": "A219BS010384",
+      "exit_arm": "W",
+      "maneuver": "straight",
+      "geometric_check": "straight",
+      "yaw_delta_deg": -0.0,
+      "consistent": true
+    },
+    {
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "junction_link": "A219BS010652",
+      "exit_link": "A219BS010392",
+      "exit_arm": "E",
+      "maneuver": "left",
+      "geometric_check": "left",
+      "yaw_delta_deg": 84.1,
+      "consistent": true
+    },
+    {
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "junction_link": "A219BS010651",
+      "exit_link": "A219BS010384",
+      "exit_arm": "W",
+      "maneuver": "right",
+      "geometric_check": "right",
+      "yaw_delta_deg": -83.4,
+      "consistent": true
+    },
+    {
+      "entry_arm": "N",
+      "entry_link": "A219BS010389",
+      "junction_link": "A219BS010650",
+      "exit_link": "A219BS010382",
+      "exit_arm": "S",
+      "maneuver": "straight",
+      "geometric_check": "straight",
+      "yaw_delta_deg": 0.0,
+      "consistent": true
+    },
+    {
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "junction_link": "A219BS010646",
+      "exit_link": "A219BS010384",
+      "exit_arm": "W",
+      "maneuver": "left",
+      "geometric_check": "left",
+      "yaw_delta_deg": 86.4,
+      "consistent": true
+    },
+    {
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "junction_link": "A219BS010645",
+      "exit_link": "A219BS010392",
+      "exit_arm": "E",
+      "maneuver": "right",
+      "geometric_check": "right",
+      "yaw_delta_deg": -79.7,
+      "consistent": true
+    },
+    {
+      "entry_arm": "S",
+      "entry_link": "A219BS010381",
+      "junction_link": "A219BS010644",
+      "exit_link": "A219BS010390",
+      "exit_arm": "N",
+      "maneuver": "straight",
+      "geometric_check": "straight",
+      "yaw_delta_deg": 0.0,
+      "consistent": true
+    },
+    {
+      "entry_arm": "W",
+      "entry_link": "A219BS010383",
+      "junction_link": "A219BS010648",
+      "exit_link": "A219BS010390",
+      "exit_arm": "N",
+      "maneuver": "left",
+      "geometric_check": "left",
+      "yaw_delta_deg": 82.9,
+      "consistent": true
+    },
+    {
+      "entry_arm": "W",
+      "entry_link": "A219BS010383",
+      "junction_link": "A219BS010649",
+      "exit_link": "A219BS010382",
+      "exit_arm": "S",
+      "maneuver": "right",
+      "geometric_check": "right",
+      "yaw_delta_deg": -84.3,
+      "consistent": true
+    },
+    {
+      "entry_arm": "W",
+      "entry_link": "A219BS010383",
+      "junction_link": "A219BS010647",
+      "exit_link": "A219BS010392",
+      "exit_arm": "E",
+      "maneuver": "straight",
+      "geometric_check": "straight",
+      "yaw_delta_deg": 0.0,
+      "consistent": true
+    }
+  ],
+  "crosswalks": [
+    {
+      "crosswalk_id": "CW000001",
+      "arm": "S",
+      "single_crosswalks": [
+        "B319BS010013",
+        "B319BS010012",
+        "B319BS010011"
+      ],
+      "pedestrian_signals": [
+        "C119BS010003",
+        "C119BS010002"
+      ],
+      "pedestrian_signal_near_crosswalk": [
+        true,
+        true
+      ],
+      "stripe_paths": {
+        "B319BS010013": {
+          "start_xy": [
+            66.4,
+            1184.98
+          ],
+          "end_xy": [
+            56.29,
+            1190.83
+          ],
+          "z": -0.58,
+          "length_m": 11.68
+        },
+        "B319BS010012": {
+          "start_xy": [
+            64.57,
+            1183.82
+          ],
+          "end_xy": [
+            55.36,
+            1189.1
+          ],
+          "z": -0.57,
+          "length_m": 10.62
+        },
+        "B319BS010011": {
+          "start_xy": [
+            63.98,
+            1181.62
+          ],
+          "end_xy": [
+            54.67,
+            1186.91
+          ],
+          "z": -0.59,
+          "length_m": 10.7
+        }
+      },
+      "polygons": {
+        "B319BS010013": [
+          [
+            66.93,
+            1185.91
+          ],
+          [
+            65.87,
+            1184.06
+          ],
+          [
+            55.76,
+            1189.91
+          ],
+          [
+            56.83,
+            1191.75
+          ]
+        ],
+        "B319BS010012": [
+          [
+            65.02,
+            1184.6
+          ],
+          [
+            64.12,
+            1183.03
+          ],
+          [
+            54.91,
+            1188.32
+          ],
+          [
+            55.8,
+            1189.89
+          ]
+        ],
+        "B319BS010011": [
+          [
+            64.42,
+            1182.4
+          ],
+          [
+            63.54,
+            1180.85
+          ],
+          [
+            54.23,
+            1186.14
+          ],
+          [
+            55.11,
+            1187.69
+          ]
+        ]
+      }
+    },
+    {
+      "crosswalk_id": "CW000002",
+      "arm": "E",
+      "single_crosswalks": [
+        "B319BS010033",
+        "B319BS010032",
+        "B319BS010031"
+      ],
+      "pedestrian_signals": [
+        "C119BS010009",
+        "C119BS010008"
+      ],
+      "pedestrian_signal_near_crosswalk": [
+        true,
+        true
+      ],
+      "stripe_paths": {
+        "B319BS010033": {
+          "start_xy": [
+            81.19,
+            1199.64
+          ],
+          "end_xy": [
+            74.62,
+            1188.08
+          ],
+          "z": -0.61,
+          "length_m": 13.3
+        },
+        "B319BS010032": {
+          "start_xy": [
+            82.14,
+            1197.36
+          ],
+          "end_xy": [
+            76.88,
+            1188.11
+          ],
+          "z": -0.59,
+          "length_m": 10.64
+        },
+        "B319BS010031": {
+          "start_xy": [
+            84.36,
+            1196.79
+          ],
+          "end_xy": [
+            79.63,
+            1188.43
+          ],
+          "z": -0.61,
+          "length_m": 9.6
+        }
+      },
+      "polygons": {
+        "B319BS010033": [
+          [
+            82.13,
+            1199.1
+          ],
+          [
+            75.55,
+            1187.54
+          ],
+          [
+            73.68,
+            1188.61
+          ],
+          [
+            80.25,
+            1200.17
+          ]
+        ],
+        "B319BS010032": [
+          [
+            82.9,
+            1196.93
+          ],
+          [
+            77.64,
+            1187.68
+          ],
+          [
+            76.12,
+            1188.54
+          ],
+          [
+            81.39,
+            1197.79
+          ]
+        ],
+        "B319BS010031": [
+          [
+            85.14,
+            1196.36
+          ],
+          [
+            80.41,
+            1188.0
+          ],
+          [
+            78.86,
+            1188.87
+          ],
+          [
+            83.59,
+            1197.23
+          ]
+        ]
+      }
+    },
+    {
+      "crosswalk_id": "CW000003",
+      "arm": "N",
+      "single_crosswalks": [
+        "B319BS010028",
+        "B319BS010030",
+        "B319BS010029"
+      ],
+      "pedestrian_signals": [
+        "C119BS010011",
+        "C119BS010010"
+      ],
+      "pedestrian_signal_near_crosswalk": [
+        true,
+        true
+      ],
+      "stripe_paths": {
+        "B319BS010028": {
+          "start_xy": [
+            79.78,
+            1211.19
+          ],
+          "end_xy": [
+            70.46,
+            1216.36
+          ],
+          "z": -0.6,
+          "length_m": 10.67
+        },
+        "B319BS010030": {
+          "start_xy": [
+            79.35,
+            1206.65
+          ],
+          "end_xy": [
+            68.44,
+            1212.72
+          ],
+          "z": -0.6,
+          "length_m": 12.48
+        },
+        "B319BS010029": {
+          "start_xy": [
+            79.19,
+            1208.97
+          ],
+          "end_xy": [
+            69.8,
+            1214.17
+          ],
+          "z": -0.6,
+          "length_m": 10.74
+        }
+      },
+      "polygons": {
+        "B319BS010028": [
+          [
+            80.21,
+            1211.95
+          ],
+          [
+            79.36,
+            1210.43
+          ],
+          [
+            70.03,
+            1215.59
+          ],
+          [
+            70.88,
+            1217.12
+          ]
+        ],
+        "B319BS010030": [
+          [
+            79.88,
+            1207.61
+          ],
+          [
+            78.81,
+            1205.7
+          ],
+          [
+            67.91,
+            1211.77
+          ],
+          [
+            68.97,
+            1213.68
+          ]
+        ],
+        "B319BS010029": [
+          [
+            79.62,
+            1209.75
+          ],
+          [
+            78.75,
+            1208.19
+          ],
+          [
+            69.36,
+            1213.39
+          ],
+          [
+            70.23,
+            1214.95
+          ]
+        ]
+      }
+    },
+    {
+      "crosswalk_id": "CW000004",
+      "arm": "W",
+      "single_crosswalks": [
+        "B319BS010014",
+        "B319BS010015",
+        "B319BS010016"
+      ],
+      "pedestrian_signals": [
+        "C119BS010004",
+        "C119BS010006"
+      ],
+      "pedestrian_signal_near_crosswalk": [
+        true,
+        true
+      ],
+      "stripe_paths": {
+        "B319BS010014": {
+          "start_xy": [
+            54.33,
+            1210.07
+          ],
+          "end_xy": [
+            51.24,
+            1204.8
+          ],
+          "z": -0.55,
+          "length_m": 6.1
+        },
+        "B319BS010015": {
+          "start_xy": [
+            56.59,
+            1209.53
+          ],
+          "end_xy": [
+            53.48,
+            1204.16
+          ],
+          "z": -0.56,
+          "length_m": 6.2
+        },
+        "B319BS010016": {
+          "start_xy": [
+            58.95,
+            1209.74
+          ],
+          "end_xy": [
+            54.49,
+            1202.03
+          ],
+          "z": -0.56,
+          "length_m": 8.9
+        }
+      },
+      "polygons": {
+        "B319BS010014": [
+          [
+            55.09,
+            1209.62
+          ],
+          [
+            52.01,
+            1204.35
+          ],
+          [
+            50.48,
+            1205.25
+          ],
+          [
+            53.56,
+            1210.52
+          ]
+        ],
+        "B319BS010015": [
+          [
+            57.35,
+            1209.09
+          ],
+          [
+            54.23,
+            1203.72
+          ],
+          [
+            52.72,
+            1204.6
+          ],
+          [
+            55.84,
+            1209.97
+          ]
+        ],
+        "B319BS010016": [
+          [
+            59.88,
+            1209.2
+          ],
+          [
+            55.42,
+            1201.49
+          ],
+          [
+            53.56,
+            1202.57
+          ],
+          [
+            58.02,
+            1210.27
+          ]
+        ]
+      }
+    }
+  ],
+  "link_roles": {
+    "spawn_eligible": [
+      "A219BS010381",
+      "A219BS010383",
+      "A219BS010389",
+      "A219BS010391"
+    ],
+    "route_only": [
+      "A219BS010377",
+      "A219BS010382",
+      "A219BS010384",
+      "A219BS010386",
+      "A219BS010390",
+      "A219BS010392",
+      "A219BS010393",
+      "A219BS010402",
+      "A219BS010635",
+      "A219BS010644",
+      "A219BS010645",
+      "A219BS010646",
+      "A219BS010647",
+      "A219BS010648",
+      "A219BS010649",
+      "A219BS010650",
+      "A219BS010651",
+      "A219BS010652",
+      "A219BS010653",
+      "A219BS010654",
+      "A219BS010655",
+      "A219BS010661",
+      "A219BS010671",
+      "A219BS010681"
+    ],
+    "excluded_in_roi": [
+      "A219BS010636",
+      "A219BS010640",
+      "A219BS010660"
+    ],
+    "excluded_total": 962
+  },
+  "drivable_mesh_coverage": 1.0,
+  "warnings": []
+}

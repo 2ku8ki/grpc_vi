@@ -1,0 +1,763 @@
+{
+  "schema": "kcity_intersection_live_v1",
+  "plan_sha256": "df9ce224939d73029caafe1d483b0bb5a7765184512219263e791d5834212c15",
+  "scenario_type": "normal",
+  "seed": 3,
+  "map_name": "R_KR_PG_K-City",
+  "duration_s": 14.0,
+  "ego": {
+    "link_id": null,
+    "x": 37.196,
+    "y": 1142.174,
+    "z": -0.32,
+    "yaw_deg": 60.911,
+    "fixed": true,
+    "distance_from_junction_m": 64.7649330480326,
+    "min_dist_to_plan_actor_m": 32.11200809666063,
+    "camera_world_if_y_left": [
+      68.49530557484779,
+      1181.9779378772039,
+      25.68
+    ],
+    "camera_world_if_y_right": [
+      54.51345634889475,
+      1189.7566197850026,
+      25.68
+    ],
+    "set_transform_ok": true,
+    "actual_xy": [
+      37.19599914550781,
+      1142.1739501953125
+    ],
+    "actual_offset_m": 4.981201714138263e-05
+  },
+  "signals": [
+    {
+      "id": "C119BS010012",
+      "target_color": 1,
+      "accepted": true,
+      "verified": true,
+      "before": {
+        "id": "C119BS010012",
+        "color": 1
+      },
+      "after": {
+        "id": "C119BS010012",
+        "color": 1
+      },
+      "error": null,
+      "verified_immediately": true,
+      "verified_after_s": 0.0,
+      "arm": "N",
+      "color_name": "red"
+    },
+    {
+      "id": "C119BS010005",
+      "target_color": 16,
+      "accepted": true,
+      "verified": true,
+      "before": {
+        "id": "C119BS010005",
+        "color": 16
+      },
+      "after": {
+        "id": "C119BS010005",
+        "color": 16
+      },
+      "error": null,
+      "verified_immediately": true,
+      "verified_after_s": 0.0,
+      "arm": "W",
+      "color_name": "straight_green"
+    },
+    {
+      "id": "C119BS010007",
+      "target_color": 16,
+      "accepted": true,
+      "verified": true,
+      "before": {
+        "id": "C119BS010007",
+        "color": 16
+      },
+      "after": {
+        "id": "C119BS010007",
+        "color": 16
+      },
+      "error": null,
+      "verified_immediately": true,
+      "verified_after_s": 0.0,
+      "arm": "E",
+      "color_name": "straight_green"
+    },
+    {
+      "id": "C119BS010001",
+      "target_color": 1,
+      "accepted": true,
+      "verified": true,
+      "before": {
+        "id": "C119BS010001",
+        "color": 1
+      },
+      "after": {
+        "id": "C119BS010001",
+        "color": 1
+      },
+      "error": null,
+      "verified_immediately": true,
+      "verified_after_s": 0.0,
+      "arm": "S",
+      "color_name": "red"
+    }
+  ],
+  "vehicles": [],
+  "pedestrians": [
+    {
+      "ped_id": "ped_00",
+      "kind": "crosswalk",
+      "model": "Man2",
+      "spawned": true,
+      "actor_id": "1",
+      "yaw_deg": -28.97060538469019,
+      "stopped_t_s": null,
+      "walk_cmd_accepted": true,
+      "t_spawned_s": 4.02,
+      "samples": 50,
+      "moved_m": 0.0,
+      "planned_length_m": 10.34,
+      "planned_distance_m": 10.34,
+      "first_sample_offset_from_start_m": 0.0,
+      "teleported": false,
+      "max_speed_kph": 4.86,
+      "planned_speed_kph": 4.86,
+      "final_xy": [
+        69.86,
+        1213.87
+      ],
+      "final_dist_to_end_m": 10.34,
+      "walked": false,
+      "arrived": false,
+      "trajectory": [
+        [
+          4.02,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          4.51,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          4.99,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          5.39,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          5.8,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          6.2,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          6.6,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          7.0,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          7.41,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          7.81,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          8.21,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          8.61,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          9.02,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          9.42,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          9.82,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          10.22,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          10.63,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          11.03,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          11.43,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          11.83,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          12.24,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          12.64,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          13.04,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          13.44,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          13.85,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ],
+        [
+          14.05,
+          69.86,
+          1213.87,
+          4.9,
+          ""
+        ]
+      ]
+    },
+    {
+      "ped_id": "ped_01",
+      "kind": "crosswalk",
+      "model": "Woman3",
+      "spawned": true,
+      "actor_id": "3",
+      "yaw_deg": 60.355747088320086,
+      "stopped_t_s": null,
+      "walk_cmd_accepted": true,
+      "t_spawned_s": 4.51,
+      "samples": 48,
+      "moved_m": 0.0,
+      "planned_length_m": 10.24,
+      "planned_distance_m": 10.24,
+      "first_sample_offset_from_start_m": 0.0,
+      "teleported": false,
+      "max_speed_kph": 4.14,
+      "planned_speed_kph": 4.14,
+      "final_xy": [
+        77.14,
+        1188.2
+      ],
+      "final_dist_to_end_m": 10.24,
+      "walked": false,
+      "arrived": false,
+      "trajectory": [
+        [
+          4.51,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          4.99,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          5.39,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          5.8,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          6.2,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          6.6,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          7.0,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          7.41,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          7.81,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          8.21,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          8.61,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          9.02,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          9.42,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          9.82,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          10.22,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          10.63,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          11.03,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          11.43,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          11.83,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          12.24,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          12.64,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          13.04,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          13.44,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          13.85,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ],
+        [
+          14.05,
+          77.14,
+          1188.2,
+          4.1,
+          ""
+        ]
+      ]
+    },
+    {
+      "ped_id": "ped_02",
+      "kind": "jaywalk",
+      "model": "Girl2",
+      "spawned": true,
+      "actor_id": "2",
+      "yaw_deg": 150.93838477722733,
+      "stopped_t_s": null,
+      "walk_cmd_accepted": true,
+      "t_spawned_s": 4.27,
+      "samples": 49,
+      "moved_m": 0.0,
+      "planned_length_m": 12.7,
+      "planned_distance_m": 12.7,
+      "first_sample_offset_from_start_m": 0.0,
+      "teleported": false,
+      "max_speed_kph": 4.43,
+      "planned_speed_kph": 4.43,
+      "final_xy": [
+        57.05,
+        1167.42
+      ],
+      "final_dist_to_end_m": 12.7,
+      "walked": false,
+      "arrived": false,
+      "trajectory": [
+        [
+          4.27,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          4.79,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          5.19,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          5.6,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          6.0,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          6.4,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          6.8,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          7.21,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          7.61,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          8.01,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          8.41,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          8.81,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          9.22,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          9.62,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          10.02,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          10.42,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          10.83,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          11.23,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          11.63,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          12.04,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          12.44,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          12.84,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          13.24,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          13.65,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ],
+        [
+          14.05,
+          57.05,
+          1167.42,
+          4.4,
+          ""
+        ]
+      ]
+    }
+  ],
+  "errors": [],
+  "cleanup_ok": true,
+  "violations": {
+    "rules": {
+      "speed_limit_kph": 30.0,
+      "speed_tolerance_kph": 0.0,
+      "ped_conflict_dist_m": 4.0,
+      "ped_conflict_min_vehicle_kph": 5.0,
+      "ped_conflict_min_ped_kph": 0.5
+    },
+    "events": [],
+    "planned_vs_observed": [],
+    "unplanned_events": []
+  },
+  "summary": {
+    "vehicles_spawned": "0/0",
+    "vehicles_route_accepted": "0/0",
+    "vehicles_moved_>1m": "0/0",
+    "vehicles_entered_junction": "0/0",
+    "vehicles_reached_exit": "0/0",
+    "vehicles_entered_on_red": [],
+    "pedestrians_spawned": "3/3",
+    "pedestrians_walked": "0/3",
+    "pedestrians_arrived": "0/3",
+    "pedestrians_teleported": [],
+    "signals_verified": "4/4",
+    "collisions": {},
+    "observed_violations": {},
+    "planned_violations_reproduced": [],
+    "errors": [],
+    "cleanup_ok": true
+  }
+}

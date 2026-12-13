@@ -1,0 +1,38 @@
+[
+ {
+  "arm": "E",
+  "speed_kph": 30.0,
+  "dist_to_link_end_m": 4.0,
+  "link_len": 17.750471711054388,
+  "spawned": true,
+  "entered_junction": false,
+  "moved_m": 6.0,
+  "max_speed_kph": 29.8,
+  "final_speed": 0.0,
+  "errors": []
+ },
+ {
+  "arm": "N",
+  "speed_kph": 30.0,
+  "dist_to_link_end_m": 8.0,
+  "link_len": 17.859408798458084,
+  "spawned": true,
+  "entered_junction": false,
+  "moved_m": 4.77,
+  "max_speed_kph": 29.7,
+  "final_speed": 0.0,
+  "errors": []
+ },
+ {
+  "arm": "S",
+  "speed_kph": 30.0,
+  "dist_to_link_end_m": 12.0,
+  "link_len": 20.11436574509222,
+  "spawned": true,
+  "entered_junction": false,
+  "moved_m": 9.04,
+  "max_speed_kph": 30.0,
+  "final_speed": 0.0,
+  "errors": []
+ }
+]
