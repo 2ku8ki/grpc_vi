@@ -1292,7 +1292,7 @@ def test_speeding_and_red_light_runners_only_go_straight(sc):
 
 def test_vehicle_is_removed_near_the_end_of_its_route_instead_of_wandering_off(sc):
     """경로가 끝난 NPC 는 도로 밖으로 나가거나 U턴해 돌아온다(실측) → 마지막 링크 끝 10 m 전에 제거한다."""
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     plan = sc.generate("normal", 0).to_dict()
     v0 = plan["vehicles"][0]
     last = sc.imap.links[v0["route_links"][-1]]
@@ -1331,7 +1331,7 @@ def test_vehicle_is_removed_near_the_end_of_its_route_instead_of_wandering_off(s
 
 def test_parked_vehicles_hug_the_roadside_and_no_moving_route_comes_near(sc):
     """불법/합법 주정차 차량은 주행 가능 영역이 허용하는 한 도로 오른쪽 가장자리로 붙이고, 어떤 이동 차량 경로와도 떨어져 있다(뒤로 차가 오지 않음)."""
-    from kcity_intersection import geometry as geo
+    from scenario_generation import geometry as geo
     lat, n = [], 0
     rc = sc.cfg["parking"]["min_route_clearance_m"]
     for seed in range(30):
@@ -1349,7 +1349,7 @@ def test_parked_vehicles_hug_the_roadside_and_no_moving_route_comes_near(sc):
 
 def test_duplicate_actor_id_from_server_is_treated_as_spawn_failure(sc):
     """서버가 SUCCESS 로 답하면서 이미 있는 차량의 actor id 를 돌려주면(실측 normal seed 6) 그 차량의 경로/속도가 먼저 만든 차량에 덮어써진다 → 실패 처리."""
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     plan = sc.generate("normal", 0)
 
     class G(FakeGrpc):
