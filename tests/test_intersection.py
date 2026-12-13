@@ -364,7 +364,7 @@ def test_generated_speeds_respect_zone_and_stoppability(sc):
                     assert v["entry_arm"] in green and v["target_speed_kph"] > z["limit_kph"]
                 else:
                     assert v["target_speed_kph"] <= zone_cap + 1e-9
-                    if v["entry_arm"] not in green:   # 적색 접근로 비위반 차량은 멈출 수 있어야 한다
+                    if v["entry_arm"] not in green and beh != "right_turn_red_no_stop":   # 적색 접근로 비위반 차량은 멈출 수 있어야 한다 (적색 우회전 위반 차량은 서지 않는다)
                         d = max(sc.stop_line_distance_m(type("V", (), {**v, "size_lwh_m": v["size_lwh_m"],
                                 "center_offset_fl_m": v["center_offset_fl_m"]})), 0.0)
                         d_eff = max(d - st["stop_margin_m"], 0.0)                 # 정지선 앞 여유(stop_margin_m)까지 감안한 제동 거리
@@ -997,13 +997,16 @@ def test_waiting_label_needs_a_still_pedestrian_near_crosswalk_and_a_running_veh
 
 
 def test_waiting_pedestrian_stands_still_then_walks_after_wait_s(sc):
-    plan = sc.generate("pedestrian_waiting", 1)
+    plan = next(q for q in (sc.generate("pedestrian_waiting", sd) for sd in range(30))
+                if sum(x["kind"] == "waiting" for x in q.pedestrians) >= 2)
     g, rep = _run_fake(sc, plan, duration=40.0)
     by = {p["ped_id"]: p for p in plan.pedestrians}
     n = 0
     for r in rep["pedestrians"]:
         p = by[r["ped_id"]]
-        assert p["kind"] == "waiting" and r["spawned"] and r["wait_s_planned"] == p["wait_s"]
+        if p["kind"] != "waiting":
+            continue                                          # 같은 계획의 일반 횡단보도 보행자는 대상 아님
+        assert r["spawned"] and r["wait_s_planned"] == p["wait_s"]
         spawn = next(e for e in g.log if e[0] == "spawn_ped" and e[1] == r["ped_id"])
         assert spawn[2] == 0.0 and spawn[5] is False                                # 정지 상태로 spawn, 자체 보행 시작 안 함
         ctl = [i for i, e in enumerate(g.log) if e[:2] == ("ped_control", r["actor_id"]) and e[3] > 0]
@@ -1138,14 +1141,14 @@ def test_validator_rejects_pedestrian_crossing_on_dont_walk_or_overlapping_a_veh
 
 
 def test_incidental_crosswalk_pedestrians_are_timed_away_from_vehicles(sc):
-    """normal 계획 40개: 보행자가 있으면 전부 배치되고 검증(차량 점유 시간 비중복 포함)을 통과한다."""
+    """normal 계획 40개: 보행자는 80% 이상 배치되고(시간 창을 못 찾으면 겹쳐 놓지 않고 생략) 검증(차량 점유 시간 비중복 포함)을 통과한다."""
     placed = req = 0
     for seed in range(40):
         plan = sc.generate("normal", seed)
         assert sc.validate(plan) == []
         placed += sum(p["kind"] == "crosswalk" for p in plan.pedestrians)
         req += plan.diagnostics["requested"]["crosswalk_peds"]
-    assert req > 20 and placed == req
+    assert req > 20 and placed >= 0.8 * req
 
 
 def test_ped_signals_are_applied_only_when_colors_are_configured_and_never_touch_car_lights(sc):
@@ -1183,11 +1186,16 @@ def test_launch_transient_speed_is_not_a_speeding_violation():
 
 
 def _gate_case(sc, moving: bool):
-    """normal seed 9: 횡단보도 보행자 ped_00 은 veh_03 이 먼저 지나간 뒤 출발해야 한다. FakeGrpc 의 veh_03 을 횡단보도를 가로지르게 움직이거나 세워 둔다."""
+    """normal 계획 중 횡단보도 보행자가 '차량 한 대가 먼저 지나간 뒤' 출발해야 하는 계획을 찾아, FakeGrpc 의 그 차량을 횡단보도를 가로지르게 움직이거나 세워 둔다."""
     import numpy as np
-    plan = sc.generate("normal", 9)
-    p = next(q for q in plan.pedestrians if q["ped_id"] == "ped_00")
-    assert p["gate_vehicles"] == ["veh_03"]
+    plan = p = None
+    for sd in range(60):
+        plan = sc.generate("normal", sd)
+        p = next((q for q in plan.pedestrians if len(q.get("gate_vehicles") or []) == 1), None)
+        if p:
+            break
+    assert p is not None
+    gv = p["gate_vehicles"][0]
     cen = np.mean(np.asarray(sc.imap.crosswalks[p["crosswalk_id"]].stripes[p["single_crosswalk_id"]], float)[:, :2], axis=0)
 
     class G(FakeGrpc):
@@ -1203,9 +1211,9 @@ def _gate_case(sc, moving: bool):
         def _states(self, vehicle, pedestrian, obstacle):
             self.polls += 1
             for aid, lab in self.vl.items():
-                if lab == "veh_03" and moving:                        # 횡단보도 중심을 통과하는 직선 이동 (-24 m ... +24 m)
+                if lab == gv and moving:                        # 횡단보도 중심을 통과하는 직선 이동 (-24 m ... +24 m)
                     self.pos[aid] = (cen[0] - 24.0 + 3.0 * self.polls, cen[1], 0.0, 0.0)
-                elif lab == "veh_03":
+                elif lab == gv:
                     self.pos[aid] = (cen[0] - 60.0, cen[1], 0.0, 0.0)  # 횡단보도에 닿지 못함
             return super()._states(vehicle, pedestrian, obstacle)
 
@@ -1218,18 +1226,177 @@ def _gate_case(sc, moving: bool):
         t["v"] += 1.0
         return t["v"]
     rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=40.0)
-    return g, rep
+    return g, rep, p["ped_id"], gv
 
 
 def test_crosswalk_pedestrian_waits_until_earlier_vehicle_has_cleared_the_crosswalk(sc):
-    g, rep = _gate_case(sc, moving=True)
-    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == "ped_00")
+    g, rep, pid, gv = _gate_case(sc, moving=True)
+    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == pid)
     assert ped["spawned"] and not ped.get("gated_out")
     assert g.polls > 10                                            # 차량이 횡단보도를 완전히 벗어날 때까지 기다린 뒤에 spawn
 
 
 def test_crosswalk_pedestrian_is_not_released_if_earlier_vehicle_never_reaches_the_crosswalk(sc):
-    g, rep = _gate_case(sc, moving=False)
-    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == "ped_00")
-    assert not ped["spawned"] and ped["gated_out"] and ped["gate_vehicles"] == ["veh_03"]
-    assert not any(e[0] == "spawn_ped" and e[1] == "ped_00" for e in g.log)
+    g, rep, pid, gv = _gate_case(sc, moving=False)
+    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == pid)
+    assert not ped["spawned"] and ped["gated_out"] and ped["gate_vehicles"] == [gv]
+    assert not any(e[0] == "spawn_ped" and e[1] == pid for e in g.log)
+
+
+def test_same_lane_followers_are_slowed_so_they_cannot_rear_end_the_leader(sc):
+    """실측(normal seed 4/7/9): 정지 간격(3 m)만 보고 spawn 하면 빠른 뒤차가 느린 앞차/적신호 대기열에 붙는다 → 뒤차 속도를 제한한다."""
+    orig = sc._enforce_following
+    found = None
+    for sd in range(40):
+        plan = sc.generate("normal", sd)
+        sc._enforce_following = lambda *a, **k: None                       # 추종 제한 없이 만든 같은 계획과 비교
+        try:
+            raw = sc.generate("normal", sd)
+        finally:
+            sc._enforce_following = orig
+        slowed = [(a["vehicle_id"], b["target_speed_kph"]) for a, b in zip(plan.vehicles, raw.vehicles)
+                  if a["target_speed_kph"] < b["target_speed_kph"] - 0.5]
+        if slowed:
+            found = (plan, slowed[0])
+            break
+    assert found, "추종 제한이 걸리는 계획이 없다"
+    plan, (vid, raw_kph) = found
+    assert not sc.validate(plan)
+    next(v for v in plan.vehicles if v["vehicle_id"] == vid)["target_speed_kph"] = raw_kph      # 검증기는 스포너와 별개로 추돌 위험을 잡아야 한다
+    assert any("추돌 위험" in i for i in sc.validate(plan))
+
+
+def test_high_speed_violators_are_never_placed_behind_another_vehicle_in_the_same_lane(sc):
+    n = 0
+    for scen in ("signal_violation", "speeding", "compound", "right_turn_violation"):
+        for seed in range(20):
+            plan = sc.generate(scen, seed)
+            for lst in sc._lanes(plan.vehicles).values():
+                for f in lst[1:]:
+                    assert (f["behavior"] or {}).get("type") not in ("run_red_light", "speeding", "right_turn_red_no_stop")
+                    n += 1
+    assert n > 0
+
+
+def test_speeding_and_red_light_runners_only_go_straight(sc):
+    """고속 회전은 NPC 가 차로를 벗어나 잔디로 나간다(실측 compound 1/7: 67~74 kph 우회전) → 속도/신호 위반 차량은 직진만."""
+    n = 0
+    for scen in ("signal_violation", "speeding", "compound"):
+        for seed in range(25):
+            for v in sc.generate(scen, seed).vehicles:
+                if (v["behavior"] or {}).get("type") in ("speeding", "run_red_light"):
+                    assert v["maneuver"] == "straight"
+                    n += 1
+    assert n > 10
+
+
+def test_vehicle_is_removed_near_the_end_of_its_route_instead_of_wandering_off(sc):
+    """경로가 끝난 NPC 는 도로 밖으로 나가거나 U턴해 돌아온다(실측) → 마지막 링크 끝 10 m 전에 제거한다."""
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("normal", 0).to_dict()
+    v0 = plan["vehicles"][0]
+    last = sc.imap.links[v0["route_links"][-1]]
+
+    class G(FakeGrpc):
+        def _states(self, vehicle, pedestrian, obstacle):
+            r = super()._states(vehicle, pedestrian, obstacle)
+            for st in r.states:
+                aid = str(st.actor_info.id.value)
+                if aid != "EGO" and any(e[0] == "spawn_vehicle" and e[1] == v0["vehicle_id"] for e in self.log) \
+                        and getattr(self, "_v0", None) == aid:
+                    st.transform.location.x, st.transform.location.y = float(last.points[-1, 0]) - 4.0, float(last.points[-1, 1])
+                    st.vehicle_state.current_link_info.id.value = last.idx
+            return r
+
+        def spawn_vehicle(self, transform, model_name, label, velocity, multi_ego, pause=False):
+            a = super().spawn_vehicle(transform, model_name, label, velocity, multi_ego, pause)
+            if label == v0["vehicle_id"]:
+                self._v0 = a.aid
+            return a
+
+    g = G()
+    sc.cfg["live"]["ped_gating"] = False
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=10.0)
+    rec = next(v for v in rep["vehicles"] if v["vehicle_id"] == v0["vehicle_id"])
+    assert rec["retired_t_s"] is not None and rec["retire_reason"] == "near_route_end"
+    assert ("destroy", g._v0) in g.log
+    others = [v for v in rep["vehicles"] if v["vehicle_id"] != v0["vehicle_id"]]
+    assert all(v.get("retired_t_s") is None for v in others)       # 경로 끝에 있지 않은 차량은 제거하지 않는다
+
+
+def test_parked_vehicles_hug_the_roadside_and_no_moving_route_comes_near(sc):
+    """불법/합법 주정차 차량은 주행 가능 영역이 허용하는 한 도로 오른쪽 가장자리로 붙이고, 어떤 이동 차량 경로와도 떨어져 있다(뒤로 차가 오지 않음)."""
+    from kcity_intersection import geometry as geo
+    lat, n = [], 0
+    rc = sc.cfg["parking"]["min_route_clearance_m"]
+    for seed in range(30):
+        plan = sc.generate("illegal_parking", seed)
+        assert not sc.validate(plan)
+        for k in plan.parked:
+            lat.append(k["lateral_offset_m"])
+            c = __import__("numpy").asarray(k["footprint"])
+            for v in plan.vehicles:
+                for lid in v["route_links"]:
+                    assert min(geo.point_polyline_dist(q, sc.imap.links[lid].points[:, :2]) for q in c) >= rc - 1e-6
+            n += 1
+    assert n >= 15 and __import__("numpy").median(lat) >= 1.7        # 이전에는 전부 1.0 m (차로 중앙 쪽)
+
+
+def test_duplicate_actor_id_from_server_is_treated_as_spawn_failure(sc):
+    """서버가 SUCCESS 로 답하면서 이미 있는 차량의 actor id 를 돌려주면(실측 normal seed 6) 그 차량의 경로/속도가 먼저 만든 차량에 덮어써진다 → 실패 처리."""
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("normal", 0)
+
+    class G(FakeGrpc):
+        def spawn_vehicle(self, transform, model_name, label, velocity, multi_ego, pause=False):
+            a = super().spawn_vehicle(transform, model_name, label, velocity, multi_ego, pause)
+            if label == "veh_01":
+                self.log.append(("dup_returned", label))
+                return self.first
+            self.first = getattr(self, "first", a)
+            return a
+    g = G()
+    sc.cfg["live"]["ped_gating"] = False
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=5.0)
+    recs = {v["vehicle_id"]: v for v in rep["vehicles"]}
+    assert recs["veh_00"]["spawned"] and not recs["veh_01"]["spawned"]
+    assert recs["veh_01"]["spawn_error"].startswith("duplicate_actor_id")
+    assert not any(e[0] == "route" and e[1] == "veh_01" for e in g.log)          # 중복 id 차량에는 경로를 설정하지 않는다
+    assert ("destroy", recs["veh_00"]["actor_id"]) not in g.log                  # 먼저 만든 차량을 지우지 않는다
+
+
+def test_crossing_vehicles_are_never_in_the_same_junction_space_at_the_same_time(sc):
+    """실측: 20개 중 10개에서 교차로 안 외곽 겹침(최대 1.66 m). 일정 속도 모델에서 교차 경로 차량이 겹치면 늦게 오는 비위반 차량을 감속/제거한다."""
+    jc = sc.cfg["junction_conflicts"]
+    found = None
+    for scen in ("normal", "compound"):
+        for seed in range(30):
+            jc["enabled"] = False
+            raw = sc.generate(scen, seed)
+            jc["enabled"] = True
+            if sc._junction_conflicts(raw.vehicles, set(raw.diagnostics["green_arms"])):
+                found = (scen, seed, raw)
+                break
+        if found:
+            break
+    jc["enabled"] = True
+    assert found, "해소 전에 충돌하는 계획이 없다 (검증 대상 없음)"
+    scen, seed, raw = found
+    assert any("교차로 안" in i for i in sc.validate(raw))                       # 해소 전 계획은 검증기가 잡는다
+    fixed = sc.generate(scen, seed)
+    assert not sc._junction_conflicts(fixed.vehicles, set(fixed.diagnostics["green_arms"]))
+    assert not sc.validate(fixed)
+    viol = [v for v in fixed.vehicles if (v["behavior"] or {}).get("type") in ("run_red_light", "speeding", "right_turn_red_no_stop")]
+    raw_ids = {v["vehicle_id"]: v for v in raw.vehicles}
+    for v in viol:                                                              # 위반 차량의 계획된 속도/행동은 건드리지 않는다
+        assert v["target_speed_kph"] == raw_ids[v["vehicle_id"]]["target_speed_kph"]
