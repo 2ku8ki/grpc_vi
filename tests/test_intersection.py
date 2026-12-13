@@ -165,7 +165,9 @@ class FakeGrpc:
 
 def _run_fake(sc, plan, duration=30.0, **kw):
     from kcity_intersection.morai_runner import LiveRunner
+    gating = kw.pop("gating", False)
     g = FakeGrpc(**kw)
+    sc.cfg["live"]["ped_gating"] = gating            # FakeGrpc 차량은 움직이지 않으므로 기본은 끔
     t = {"v": 0.0}
 
     def clock():
@@ -358,7 +360,8 @@ def test_generated_speeds_respect_zone_and_stoppability(sc):
                     if v["entry_arm"] not in green:   # 적색 접근로 비위반 차량은 멈출 수 있어야 한다
                         d = max(sc.stop_line_distance_m(type("V", (), {**v, "size_lwh_m": v["size_lwh_m"],
                                 "center_offset_fl_m": v["center_offset_fl_m"]})), 0.0)
-                        assert v["target_speed_kph"] <= max(math.sqrt(2 * st["stop_decel_mps2"] * d) * 3.6, st["min_cap_kph"]) + 0.11
+                        d_eff = max(d - st["stop_margin_m"], 0.0)                 # 정지선 앞 여유(stop_margin_m)까지 감안한 제동 거리
+                        assert v["target_speed_kph"] <= max(math.sqrt(2 * st["stop_decel_mps2"] * d_eff) * 3.6, st["min_cap_kph"]) + 0.11
             assert not sc.validate(plan)
     assert n_red > 0 and n_speed > 0
 
@@ -1038,3 +1041,188 @@ def test_rejected_ped_spawn_is_retried_for_a_while_then_given_up(sc):
     assert not r0["spawned"] and r0["spawn_attempts"] >= 3
     assert len([e for e in g.log if e[0] == "spawn_ped_rejected"]) < 30
     assert [p["ped_id"] for p in rep["pedestrians"]].count("ped_00") == 1
+
+
+def test_jaywalking_label_is_observed_on_road_walk_away_from_crosswalks(sc):
+    from matplotlib.path import Path as P
+    from kcity_intersection.violation_labels import label_run
+
+    class Road:                                                      # x 0~20, y -10~10 이 도로
+        def contains(self, pts):
+            return P([(0, -10), (20, -10), (20, 10), (0, 10)]).contains_points(np.asarray(pts, float))
+    import numpy as np
+    plan = {"vehicles": [], "signals": [], "parked": [],
+            "pedestrians": [{"ped_id": "ped_00", "kind": "jaywalk"}, {"ped_id": "ped_01", "kind": "crosswalk"},
+                            {"ped_id": "ped_02", "kind": "jaywalk"}]}
+    cw = {"CW": [[(8.0, -10.0), (12.0, -10.0), (12.0, 10.0), (8.0, 10.0)]]}               # 횡단보도: x 8~12
+    R = lambda t, x, y: {"t": t, "x": x, "y": y, "speed_kph": 4.0, "link": "", "collisions": []}
+    samples = {"ped_00": [R(i, 2.0, -6.0 + 2 * i) for i in range(7)],                     # 횡단보도 밖(x=2) 도로 위를 12 m 걷는다
+               "ped_01": [R(i, 9.0, -6.0 + 2 * i) for i in range(7)],                     # 횡단보도 위를 걷는다
+               "ped_02": [R(i, 2.0, 0.0) for i in range(7)]}                              # 도로 위에 서 있기만 한다
+    out = label_run(plan, samples, {}, {k: {"actor_id": k} for k in samples}, {}, {}, cw, drivable=Road())
+    ev = [e for e in out["events"] if e["type"] == "jaywalking"]
+    assert [(e["ped_id"], e["vehicle_id"]) for e in ev] == [("ped_00", None)]
+    assert ev[0]["on_road_m"] >= 11.9 and ev[0]["min_dist_to_crosswalk_m"] >= 5.9
+    # 계획의 jaywalk 보행자 중 걸은 것만 재현, 서 있기만 한 것은 재현 실패(X), 횡단보도 보행자는 위반 아님
+    assert {(r["ped_id"], r["reproduced"]) for r in out["planned_vs_observed"]} == {("ped_00", True), ("ped_02", False)}
+    assert out["unplanned_events"] == []
+    # 도로 폴리곤이 없으면 판정하지 않는다
+    assert not [e for e in label_run(plan, samples, {}, {}, {}, {}, cw)["events"] if e["type"] == "jaywalking"]
+
+
+def test_jaywalking_scenario_live_report_has_pedestrian_events_with_cameras(sc):
+    plan = sc.generate("jaywalking", 1)
+    g, rep = _run_fake(sc, plan, duration=40.0)
+    ev = [e for e in rep["violations"]["events"] if e["type"] == "jaywalking"]
+    jw = {p["ped_id"] for p in plan.pedestrians if p["kind"] == "jaywalk"}
+    assert jw and {e["ped_id"] for e in ev} == jw
+    for e in ev:
+        assert e["vehicle_id"] is None and e["global_id"] == e["ped_id"] and "cameras" in e
+    assert all(r["reproduced"] for r in rep["violations"]["planned_vs_observed"] if r["planned"] == "jaywalking")
+    assert not [u for u in rep["violations"]["unplanned_events"] if u["type"] == "jaywalking"]
+    assert any(s.endswith(":jaywalking=O") for s in rep["summary"]["planned_violations_reproduced"])
+
+
+# ---------------------------------------------------------------- 보행자 신호 준수 / 차량과 겹치지 않는 보행자
+def test_crosswalk_signal_phase_is_perpendicular_axis_and_matches_mgeo_groups(sc):
+    from kcity_intersection import geometry as geo
+    cws = [c for c in sc.imap.crosswalks.values() if c.arm]
+    assert len(cws) == 4
+    for c in cws:
+        assert c.phase_arm and c.phase_arm != c.arm
+        diff = abs(geo.wrap_deg(sc.imap.arms[c.arm].bearing_deg - sc.imap.arms[c.phase_arm].bearing_deg))
+        assert 70 < diff < 110, (c.arm, c.phase_arm, diff)          # 횡단보도가 건너는 도로의 직각 방향 신호 그룹
+    assert {c.phase_arm for c in cws} == {c.arm for c in cws}        # 4 접근로가 1:1 로 대응
+
+
+@pytest.mark.parametrize("stype", [t.value for t in ScenarioType])
+def test_pedestrians_cross_only_when_their_pedestrian_signal_is_walk(sc, stype):
+    n = 0
+    for seed in range(8):
+        plan = sc.generate(stype, seed)
+        green = set(plan.diagnostics["green_arms"])
+        walk = {s["crosswalk_id"] for s in plan.ped_signals if s["walk"]}
+        assert {s["arm"] for s in plan.ped_signals if s["walk"]} == {c.arm for c in sc.imap.crosswalks.values()
+                                                                     if c.arm and c.phase_arm in green}
+        for p in plan.pedestrians:
+            if p["kind"] in ("crosswalk", "waiting"):
+                n += 1
+                assert p["crosswalk_id"] in walk
+    assert stype in ("speeding",) or n > 0 or stype in ("normal", "signal_violation", "illegal_parking", "jaywalking")
+
+
+def test_validator_rejects_pedestrian_crossing_on_dont_walk_or_overlapping_a_vehicle(sc):
+    plan = sc.generate("normal", 5)
+    p = next(q for q in plan.pedestrians if q["kind"] == "crosswalk")
+    green = plan.diagnostics["green_arms"]
+    bad_cw = next(c for c in sc.imap.crosswalks.values() if c.arm and c.phase_arm not in green)
+    q = copy.deepcopy(plan)
+    next(x for x in q.pedestrians if x["ped_id"] == p["ped_id"]).update(
+        crosswalk_id=bad_cw.idx, single_crosswalk_id=sorted(bad_cw.stripes)[0])
+    assert any("정지" in i for i in sc.validate(q))
+    # 의도한 충돌 보행자에서 target_vehicle 을 지우면(= 우연히 겹친 보행자) 차량 점유 시간과 겹쳐 검증 실패
+    plan = next(sc.generate("pedestrian_yield_violation", s) for s in range(30)
+                if any(x["target_vehicle"] for x in sc.generate("pedestrian_yield_violation", s).pedestrians))
+    assert sc.validate(plan) == []
+    q = copy.deepcopy(plan)
+    tp = next(x for x in q.pedestrians if x["target_vehicle"])
+    tp["target_vehicle"] = None
+    assert any("점유 시간" in i for i in sc.validate(q))
+
+
+def test_incidental_crosswalk_pedestrians_are_timed_away_from_vehicles(sc):
+    """normal 계획 40개: 보행자가 있으면 전부 배치되고 검증(차량 점유 시간 비중복 포함)을 통과한다."""
+    placed = req = 0
+    for seed in range(40):
+        plan = sc.generate("normal", seed)
+        assert sc.validate(plan) == []
+        placed += sum(p["kind"] == "crosswalk" for p in plan.pedestrians)
+        req += plan.diagnostics["requested"]["crosswalk_peds"]
+    assert req > 20 and placed == req
+
+
+def test_ped_signals_are_applied_only_when_colors_are_configured_and_never_touch_car_lights(sc):
+    import copy as _c
+    plan = sc.generate("normal", 2)
+    assert len(plan.ped_signals) == 8 and all(s["color"] is None for s in plan.ped_signals)
+    g, rep = _run_fake(sc, plan, duration=5.0)
+    assert [s["applied"] for s in rep["ped_signals"]] == [False] * 8 and rep["summary"]["ped_signals_verified"] == "0/8"
+    s2 = _c.copy(sc)
+    s2.cfg = _c.deepcopy(sc.cfg)
+    s2.cfg["ped_signal_colors"] = {"walk": 16, "stop": 1}
+    plan2 = s2.generate("normal", 2)
+    assert {s["color"] for s in plan2.ped_signals} == {16, 1}
+    g, rep = _run_fake(s2, plan2, duration=5.0)
+    assert all(s["applied"] and s["verified"] for s in rep["ped_signals"]) and rep["summary"]["ped_signals_verified"] == "8/8"
+    car = {s["traffic_light_id"] for s in plan2.signals}
+    sent = [e for e in g.log if e[0] == "signal"]
+    assert {e[1] for e in sent} == car | {s["traffic_light_id"] for s in plan2.ped_signals}
+
+
+def test_launch_transient_speed_is_not_a_speeding_violation():
+    """release 직후(t < speed_ignore_first_s) 의 순간 속도 튐은 속도위반이 아니다 (실측 normal 20개 중 2개가 30.0~30.2 km/h)."""
+    from kcity_intersection.violation_labels import label_run
+    plan = {"vehicles": [{"vehicle_id": "g", "entry_arm": "S", "entry_link": "Eg", "junction_link": "Jg", "exit_link": "Xg",
+                          "behavior": None, "size_lwh_m": [4.0, 1.8, 1.5], "center_offset_fl_m": [0.5, 0.0]},
+                         {"vehicle_id": "h", "entry_arm": "S", "entry_link": "Eh", "junction_link": "Jh", "exit_link": "Xh",
+                          "behavior": None, "size_lwh_m": [4.0, 1.8, 1.5], "center_offset_fl_m": [0.5, 0.0]}],
+            "signals": [{"arm": "S", "color_name": "straight_green"}]}
+    R = lambda t, v: {"t": t, "x": t * 3.0, "y": 0.0, "speed_kph": v, "link": "Jg", "collisions": []}
+    Rh = lambda t, v: {**R(t, v), "link": "Jh"}
+    samples = {"g": [R(0.0, 31.0), R(1.0, 25.0), R(2.0, 25.0)], "h": [Rh(0.0, 25.0), Rh(1.0, 35.0), Rh(2.0, 35.0)]}
+    out = label_run(plan, samples, {}, {}, {"speed_limit_kph": 30.0}, link_end={}, crosswalks={})
+    ev = {(e["type"], e["vehicle_id"]) for e in out["events"]}
+    assert ("speeding", "g") not in ev and ("speeding", "h") in ev
+
+
+def _gate_case(sc, moving: bool):
+    """normal seed 9: 횡단보도 보행자 ped_00 은 veh_03 이 먼저 지나간 뒤 출발해야 한다. FakeGrpc 의 veh_03 을 횡단보도를 가로지르게 움직이거나 세워 둔다."""
+    import numpy as np
+    plan = sc.generate("normal", 9)
+    p = next(q for q in plan.pedestrians if q["ped_id"] == "ped_00")
+    assert p["gate_vehicles"] == ["veh_03"]
+    cen = np.mean(np.asarray(sc.imap.crosswalks[p["crosswalk_id"]].stripes[p["single_crosswalk_id"]], float)[:, :2], axis=0)
+
+    class G(FakeGrpc):
+        def __init__(self):
+            super().__init__()
+            self.vl, self.polls = {}, 0
+
+        def spawn_vehicle(self, transform, model_name, label, velocity, multi_ego, pause=False):
+            a = super().spawn_vehicle(transform, model_name, label, velocity, multi_ego, pause)
+            self.vl[a.aid] = label
+            return a
+
+        def _states(self, vehicle, pedestrian, obstacle):
+            self.polls += 1
+            for aid, lab in self.vl.items():
+                if lab == "veh_03" and moving:                        # 횡단보도 중심을 통과하는 직선 이동 (-24 m ... +24 m)
+                    self.pos[aid] = (cen[0] - 24.0 + 3.0 * self.polls, cen[1], 0.0, 0.0)
+                elif lab == "veh_03":
+                    self.pos[aid] = (cen[0] - 60.0, cen[1], 0.0, 0.0)  # 횡단보도에 닿지 못함
+            return super()._states(vehicle, pedestrian, obstacle)
+
+    from kcity_intersection.morai_runner import LiveRunner
+    g = G()
+    sc.cfg["live"]["ped_gating"] = True
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=40.0)
+    return g, rep
+
+
+def test_crosswalk_pedestrian_waits_until_earlier_vehicle_has_cleared_the_crosswalk(sc):
+    g, rep = _gate_case(sc, moving=True)
+    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == "ped_00")
+    assert ped["spawned"] and not ped.get("gated_out")
+    assert g.polls > 10                                            # 차량이 횡단보도를 완전히 벗어날 때까지 기다린 뒤에 spawn
+
+
+def test_crosswalk_pedestrian_is_not_released_if_earlier_vehicle_never_reaches_the_crosswalk(sc):
+    g, rep = _gate_case(sc, moving=False)
+    ped = next(r for r in rep["pedestrians"] if r["ped_id"] == "ped_00")
+    assert not ped["spawned"] and ped["gated_out"] and ped["gate_vehicles"] == ["veh_03"]
+    assert not any(e[0] == "spawn_ped" and e[1] == "ped_00" for e in g.log)

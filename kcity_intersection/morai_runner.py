@@ -276,26 +276,44 @@ class LiveRunner:
                            and out["max_drift_m"] <= tol and out["max_speed_kph"] <= stol)
         return out
 
+    def _set_light(self, tid: str, color: int, sibling: bool) -> dict:
+        r = dict(self.grpc.set_traffic_light_color_verified(tid, color, impulse=bool(self.lc["signal_impulse"]), set_sibling=sibling))
+        r["verified_immediately"] = bool(r.get("verified"))
+        # 설정은 다음 프레임에 반영되므로 즉시 readback 은 이전 값을 줄 수 있다 → 잠시 폴링해서 확인한다.
+        r["verified_after_s"] = 0.0 if r["verified_immediately"] else None
+        waited = 0.0
+        while r["accepted"] and not r["verified"] and waited < float(self.lc["signal_verify_timeout_s"]):
+            self._sleep(0.25)
+            waited += 0.25
+            now = self.grpc.get_traffic_light_state_by_id(tid)
+            if now is not None and int(now.get("color")) == int(color):
+                r["verified"], r["after"], r["verified_after_s"] = True, now, waited
+        return r
+
     def _apply_signals(self, plan: dict) -> list:
         out = []
         for s in plan["signals"]:
-            r = self.grpc.set_traffic_light_color_verified(
-                s["traffic_light_id"], s["color"], impulse=bool(self.lc["signal_impulse"]), set_sibling=True)
-            r = dict(r)
-            r["verified_immediately"] = bool(r.get("verified"))
-            # 설정은 다음 프레임에 반영되므로 즉시 readback 은 이전 값을 줄 수 있다 → 잠시 폴링해서 확인한다.
-            r["verified_after_s"] = 0.0 if r["verified_immediately"] else None
-            waited = 0.0
-            while r["accepted"] and not r["verified"] and waited < float(self.lc["signal_verify_timeout_s"]):
-                self._sleep(0.25)
-                waited += 0.25
-                now = self.grpc.get_traffic_light_state_by_id(s["traffic_light_id"])
-                if now is not None and int(now.get("color")) == int(s["color"]):
-                    r["verified"], r["after"], r["verified_after_s"] = True, now, waited
+            r = self._set_light(s["traffic_light_id"], s["color"], True)
             r["arm"], r["color_name"] = s["arm"], s["color_name"]
             out.append(r)
             self._say(f"signal {s['arm']} {s['traffic_light_id']} -> {s['color_name']}({s['color']}) "
                       f"accepted={r['accepted']} verified={r['verified']}")
+        return out
+
+    def _apply_ped_signals(self, plan: dict) -> list:
+        """보행자 신호등을 보행/정지로 맞춘다 (차량 신호 다음에). set_sibling=False: 같은 그룹의 차량 신호등을 건드리지 않는다.
+        색 값이 설정(ped_signal_colors)에 없으면 설정하지 않고 그 사실만 기록한다."""
+        out = []
+        for s in plan.get("ped_signals", []):
+            rec = {k: s[k] for k in ("traffic_light_id", "crosswalk_id", "arm", "phase_arm", "walk", "color_name", "color")}
+            if s["color"] is None:
+                rec.update(applied=False, verified=False, reason="ped_signal_colors 미설정 (서버가 보행자 신호등을 조회/검증하지 못함)")
+            else:
+                r = self._set_light(s["traffic_light_id"], s["color"], False)
+                rec.update(applied=True, accepted=r["accepted"], verified=r["verified"], before=r.get("before"), after=r.get("after"))
+                self._say(f"ped signal {s['arm']} {s['traffic_light_id']} -> {s['color_name']}({s['color']}) "
+                          f"accepted={r['accepted']} verified={r['verified']}")
+            out.append(rec)
         return out
 
     def _spawn_vehicle(self, v: dict) -> dict:
@@ -480,6 +498,45 @@ class LiveRunner:
             rows[aid] = row
         return rows
 
+    # ------------------------------------------------------------------ 보행자 게이팅 (우연한 양보 위반 방지)
+    def _gate_deadline(self, p: dict, duration: float) -> float:
+        speed = max(float(p["speed_mps"]), 0.1)
+        ext = float((self.lc.get("ped_exit_extension_m") or {}).get("crosswalk", 0.0)) / speed
+        return duration - float(p.get("distance_m") or 0.0) / speed - ext - 1.0
+
+    @staticmethod
+    def _dist_to_poly(pt, poly) -> float:
+        from matplotlib.path import Path as _P
+        poly = np.asarray(poly, float)[:, :2]
+        if _P(poly).contains_point(pt):
+            return 0.0
+        best = float("inf")
+        for a, b in zip(poly, np.roll(poly, -1, axis=0)):
+            ab = b - a
+            L = float(ab @ ab)
+            u = 0.0 if L == 0 else min(max(float((np.asarray(pt) - a) @ ab) / L, 0.0), 1.0)
+            best = min(best, float(np.hypot(*(np.asarray(pt) - (a + u * ab)))))
+        return best
+
+    def _gate_cleared(self, p: dict, samples: dict, vrec: dict, t: float) -> bool:
+        cc = self.sc.cfg["pedestrians"]["clean"]
+        on_m, clear_m, after_s = float(cc["gate_on_m"]), float(cc["gate_clear_m"]), float(cc["gate_after_s"])
+        poly = self.sc.imap.crosswalks[p["crosswalk_id"]].stripes[p["single_crosswalk_id"]]
+        for vid in p["gate_vehicles"]:
+            rows = samples.get(vid, [])
+            on_i = next((i for i, r in enumerate(rows) if self._dist_to_poly((r["x"], r["y"]), poly) <= on_m), None)
+            if on_i is None:
+                return False                                  # 아직 횡단보도에 닿지도 않음 (정지/지연)
+            out_t = None
+            for r in rows[on_i:]:
+                if self._dist_to_poly((r["x"], r["y"]), poly) > clear_m:
+                    out_t = r["t"] if out_t is None else out_t
+                else:
+                    out_t = None
+            if out_t is None or t < out_t + after_s:
+                return False
+        return True
+
     # ------------------------------------------------------------------ run
     def run(self, plan, duration_s: float | None = None, keep_actors: bool = False, reuse_world: bool = False) -> dict:
         """reuse_world=True 이고 이 인스턴스가 이미 월드를 시작했으면 start_world 없이 초기화만 한다 (반복 실행용)."""
@@ -505,6 +562,7 @@ class LiveRunner:
                 self._start(ego)
             self._hold_ego(ego)
             report["signals"] = self._apply_signals(plan)
+            report["ped_signals"] = self._apply_ped_signals(plan)
             for v in plan["vehicles"]:
                 vrec[v["vehicle_id"]] = self._spawn_vehicle(v)
             for k in plan.get("parked", []):
@@ -521,6 +579,19 @@ class LiveRunner:
                 t = self._clock() - t0
                 while pending and pending[0]["start_delay_s"] <= t:
                     p = pending.pop(0)
+                    if p.get("gate_vehicles") and self.lc.get("ped_gating", True):
+                        # 우연히 겹치지 않게: 먼저 지나가기로 한 차량이 실제로 횡단보도를 벗어난 것을 확인한 뒤 출발 (NPC 가 서거나 늦을 수 있음)
+                        deadline = self._gate_deadline(p, duration)
+                        if not self._gate_cleared(p, samples, vrec, t):
+                            if t < deadline:
+                                pending.append(dict(p, start_delay_s=t + poll_s))
+                                pending.sort(key=lambda q: q["start_delay_s"])
+                                continue
+                            prec[p["ped_id"]] = {"ped_id": p["ped_id"], "spawned": False, "gated_out": True,
+                                                 "gate_vehicles": list(p["gate_vehicles"])}
+                            self._say(f"{p['ped_id']}: 먼저 지나갈 차량 {p['gate_vehicles']} 이 횡단보도를 벗어나지 않아 보행자를 내보내지 않음")
+                            continue
+                        p = dict(p, gate_released_t_s=round(t, 2))
                     rec = self._spawn_ped(p)
                     rec["t_spawned_s"] = round(t, 2)
                     first = spawn_first.setdefault(p["ped_id"], t)
@@ -574,7 +645,8 @@ class LiveRunner:
                for cid, cw in self.sc.imap.crosswalks.items() if cw.arm}
         pz = {"crosswalks": cws, "hull": self.sc.parking.hull, "zone": self.sc.cfg["parking"]["zone"],
               "min_stationary_s": float(rules["park_min_stationary_s"])}
-        report["violations"] = label_run(plan, samples, vrec, prec, rules, link_end, cws, parking=pz)
+        report["violations"] = label_run(plan, samples, vrec, prec, rules, link_end, cws, parking=pz,
+                                       drivable=self.sc.imap.drivable)
         report["ego_hold"] = self._hold_summary(ego)
         if self.rig is not None:
             report["cameras"] = annotate_cameras(report["violations"], plan, samples, self.rig)
@@ -686,9 +758,10 @@ class LiveRunner:
             "pedestrians_buried_suspect": [p["ped_id"] for p in P if p.get("buried_suspect")],
             "pedestrians_teleported": [p["ped_id"] for p in P if p.get("teleported")],
             "signals_verified": f"{sum(bool(s.get('verified')) for s in S)}/{len(S)}",
+            "ped_signals_verified": f"{sum(bool(s.get('verified')) for s in rep.get('ped_signals', []))}/{len(rep.get('ped_signals', []))}",
             "collisions": {v["vehicle_id"]: v["collisions"] for v in V if v.get("collisions")},
             "observed_violations": _count_types(rep.get("violations", {}).get("events", [])),
-            "planned_violations_reproduced": [f"{r['vehicle_id']}:{r['planned']}={'O' if r['reproduced'] else 'X'}"
+            "planned_violations_reproduced": [f"{r.get('vehicle_id') or r.get('ped_id')}:{r['planned']}={'O' if r['reproduced'] else 'X'}"
                                               for r in rep.get("violations", {}).get("planned_vs_observed", [])],
             "ego_hold": {k: rep.get("ego_hold", {}).get(k) for k in ("held", "max_drift_m", "max_speed_kph", "corrections")},
             "errors": rep["errors"], "cleanup_ok": rep.get("cleanup_ok"),

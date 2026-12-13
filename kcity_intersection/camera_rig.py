@@ -157,7 +157,7 @@ def annotate(violations: dict, plan: dict, samples: dict, rig: CameraRig) -> dic
                        "first_seen_order": seq, "primary_coverage": round(cov / len(rows), 3), "samples": len(rows)}
 
     for e in violations.get("events", []):
-        vid, t = e["vehicle_id"], float(e["t_s"])
+        vid, t = e.get("vehicle_id") or e["ped_id"], float(e["t_s"])        # 무단횡단은 보행자가 주체
         rows = samples.get(vid, [])
         r0 = _nearest(rows, t)
         e["global_id"] = vid

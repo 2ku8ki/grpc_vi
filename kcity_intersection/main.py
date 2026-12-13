@@ -183,9 +183,25 @@ def cmd_batch(a):
         if t not in SCENARIOS:
             print(f"알 수 없는 시나리오 유형: {t} (가능: {', '.join(SCENARIOS)})")
             return 2
-    jobs = build_jobs(scen, list(_seeds(a.seeds)))
-    out = _resolve(sc.cfg["paths"]["output_dir"]) / f"batch_{a.name}"
-    print(f"batch: {len(jobs)} 에피소드 ({','.join(scen)} x seeds {a.seeds}) -> {out}")
+    name = a.name
+    if a.random:
+        import random
+        import time
+        rng = random.Random(a.pick_seed)
+        jobs, seen = [], set()
+        while len(jobs) < a.random:                    # 유형은 균등, seed 는 0~99999 에서 무작위 (중복 제외)
+            j = (rng.choice(scen), rng.randrange(100000))
+            if j not in seen:
+                seen.add(j)
+                jobs.append(j)
+        if name == "run":
+            name = time.strftime("random_%Y%m%d_%H%M%S")
+        print(f"랜덤 {a.random} 에피소드 (유형 {','.join(scen)}; 같은 목록을 다시 쓰려면 --pick-seed {a.pick_seed if a.pick_seed is not None else '<지정 안 함>'}): "
+              + " ".join(f"{t}:{s}" for t, s in jobs))
+    else:
+        jobs = build_jobs(scen, list(_seeds(a.seeds)))
+    out = _resolve(sc.cfg["paths"]["output_dir"]) / f"batch_{name}"
+    print(f"batch: {len(jobs)} 에피소드 ({','.join(scen)} x {'랜덤 seed' if a.random else 'seeds ' + a.seeds}) -> {out}")
     summary = BatchRunner(sc, out).run(jobs, duration_s=a.duration, resume=a.resume, retries=a.retries,
                                        restart_every=a.restart_every, stop_on_error=a.stop_on_error)
     print(json.dumps({k: summary[k] for k in ("jobs", "completed", "status", "by_scenario", "elapsed_s")},
@@ -232,6 +248,8 @@ def build_parser():
     b = sub.add_parser("batch", help="7단계: 여러 시나리오/seed 를 연속 실행 (월드 재시작 없이 초기화, 실패 재시도, 이어하기)")
     b.add_argument("--scenarios", default="all", help="쉼표 구분 유형 또는 all")
     b.add_argument("--seeds", default="0-4", help="예: 0-9 또는 1,3,7")
+    b.add_argument("--random", type=int, metavar="N", help="--seeds 대신 (유형, seed) 를 무작위로 N 개 뽑아 실행")
+    b.add_argument("--pick-seed", type=int, help="--random 의 추첨 결과를 재현하기 위한 난수 시드")
     b.add_argument("--name", default="run", help="결과 폴더 outputs/batch_<name>/")
     b.add_argument("--duration", type=float, help="에피소드당 관측 시간(s)")
     b.add_argument("--resume", action="store_true", help="오류 없이 끝난 같은 계획의 리포트는 건너뜀")

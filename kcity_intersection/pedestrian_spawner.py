@@ -43,6 +43,7 @@ class PedestrianSpawn:
     conflict: dict | None = None            # {conflict_xy, t_vehicle_s, t_ped_s, lead_s, ...} (계획 시각, 검증/라벨용)
     wait_s: float = 0.0                     # kind="waiting": 등장 후 이 시간 동안 start(대기 위치)에 서 있다가 건너기 시작한다
     waiting: dict | None = None             # {crossing_start_xy, back_m, dist_to_crosswalk_m, mode, t_walk_start_s, ...}
+    gate_vehicles: list = field(default_factory=list)  # 우연히 겹치지 않게: 이 차량들이 횡단보도를 *벗어난 것이 관측된 뒤에* 출발한다 (runner 가 확인)
 
 
 def route_polyline(imap: IntersectionMap, links: list):
@@ -65,6 +66,70 @@ class PedestrianSpawner:
         if not self.models:
             raise RuntimeError("pedestrians.models 중 profiles.json 에 등록된 보행자가 없다")
 
+    # ------------------------------------------------------------------ 신호/차량 문맥 (generate 가 차량 확정 후 설정)
+    def set_context(self, walk_ids, vehicles, green_arms):
+        """walk_ids: 보행 가능한 횡단보도 idx 집합 (None 이면 제한 없음). vehicles/green_arms: 최종 확정된 차량과 녹색 접근로."""
+        self._walk = None if walk_ids is None else set(walk_ids)
+        self._ctx_vehicles = list(vehicles or [])
+        self._green = set(green_arms or ())
+        self._route_cache = {}
+
+    def _is_walk(self, cw) -> bool:
+        walk = getattr(self, "_walk", None)
+        return walk is None or cw.idx in walk
+
+    def _moving_vehicles(self):
+        """실제로 횡단보도를 지나가는 차량: 녹색 접근로 차량 + 적색을 무시하는 위반 차량. (적색 접근로 일반 차량은 정지선에서 선다)"""
+        out = []
+        for v in getattr(self, "_ctx_vehicles", []):
+            b = (v.behavior or {}).get("type")
+            if v.entry_arm in getattr(self, "_green", ()) or b in ("run_red_light", "right_turn_red_no_stop"):
+                out.append(v)
+        return out
+
+    def _veh_arcs(self, v):
+        cache = getattr(self, "_route_cache", None)
+        if cache is None:
+            cache = self._route_cache = {}
+        if v.vehicle_id not in cache:
+            pts, cum = route_polyline(self.imap, v.route_links)
+            arcs = np.arange(0.0, cum[-1], 0.1)
+            cache[v.vehicle_id] = (arcs, np.stack([np.interp(arcs, cum, pts[:, 0]), np.interp(arcs, cum, pts[:, 1])], 1))
+        return cache[v.vehicle_id]
+
+    def unsafe_intervals(self, poly) -> list:
+        """이 줄무늬를 지나가는 차량들의 점유 시간 구간 [(a, b)...]. 보행자가 이 구간과 겹치게 건너면 양보 위반이 우연히 생긴다."""
+        cc = self.pcfg["clean"]
+        m = float(cc["margin_s"])
+        extra_turn = float(self.pcfg["waiting"]["turn_extra_s"])
+        out = []
+        for v in self._moving_vehicles():
+            arcs, xy = self._veh_arcs(v)
+            ins = np.flatnonzero(Path(poly).contains_points(xy))
+            ins = ins[arcs[ins] > v.s_m]
+            if ins.size == 0:
+                continue
+            front = v.size_lwh_m[0] / 2 + v.center_offset_fl_m[0]
+            rear = v.size_lwh_m[0] - front
+            vv = max(v.target_speed_kph, 1.0) / 3.6
+            t_in = (arcs[ins[0]] - front - v.s_m) / vv
+            t_clear = (arcs[ins[-1]] + rear - v.s_m) / vv
+            out.append((t_in - m, t_clear + (extra_turn if v.maneuver != "straight" else 0.0) + m, v.vehicle_id))
+        return out
+
+    def _clean_start(self, rng, poly, dur_s, lo, hi, default):
+        """보행자가 횡단보도를 점유하는 [t, t+dur_s] 가 차량 점유 구간과 겹치지 않는 시작 시각을 고른다.
+        지나가는 차량이 없으면 default 그대로. 못 찾으면 None."""
+        iv = self.unsafe_intervals(poly)
+        if not iv:
+            return default, []
+        for _ in range(int(self.pcfg["clean"]["tries"])):
+            t = rng.uniform(lo, hi)
+            if all(t + dur_s <= a or t >= b for a, b, _v in iv):
+                # 계획상 보행자보다 *먼저* 지나가는 차량은 실제로 지나갔는지 확인한 뒤 출발(NPC 가 서거나 늦으면 계획 시각이 밀리므로)
+                return round(t, 2), sorted({v for a, b, v in iv if b <= t})
+        return None, []
+
     # ------------------------------------------------------------------ validation helpers
     def _vehicle_clearance_ok(self, a, b, vehicle_footprints) -> bool:
         lim = float(self.pcfg["min_vehicle_clearance_m"])
@@ -86,9 +151,9 @@ class PedestrianSpawner:
 
     # ------------------------------------------------------------------ crosswalk
     def _crosswalk_one(self, rng, vehicle_footprints, placed, fails):
-        cws = [c for c in self.imap.crosswalks.values() if c.arm]
+        cws = [c for c in self.imap.crosswalks.values() if c.arm and self._is_walk(c)]
         if not cws:
-            fails["no_crosswalk"] += 1
+            fails["no_walk_crosswalk"] += 1
             return None
         cw = rng.choice(cws)
         sid = rng.choice(sorted(cw.stripes))
@@ -115,12 +180,23 @@ class PedestrianSpawner:
             fails["crosswalk_ped_overlap"] += 1
             return None
         model, speed, delay = self._attrs(rng)
+        gate = []
+        if hasattr(self, "_ctx_vehicles"):
+            dur = float(np.linalg.norm(e0 - s0)) / speed
+            ext = float((self.cfg.get("live", {}).get("ped_exit_extension_m") or {}).get("crosswalk", 0.0)) / speed
+            hi = min(float(self.pcfg["clean"]["max_start_delay_s"]),
+                     float(self.cfg.get("live", {}).get("duration_s", 25.0)) - dur - ext - 1.0)
+            delay, gate = self._clean_start(rng, poly, dur, 0.0, max(hi, 0.0), delay)
+            if delay is None:
+                fails["crosswalk_vehicle_overlap"] += 1
+                return None
         head = math.degrees(math.atan2(e0[1] - s0[1], e0[0] - s0[0]))
         return PedestrianSpawn(
             ped_id="", model=model, kind="crosswalk", start=(round(s0[0], 3), round(s0[1], 3), round(z, 3)),
             end=(round(e0[0], 3), round(e0[1], 3), round(z, 3)), heading_deg=round(head, 2),
             distance_m=round(float(np.linalg.norm(e0 - s0)), 2), speed_mps=speed, start_delay_s=delay,
-            crosswalk_id=cw.idx, single_crosswalk_id=sid, arm=cw.arm, crossing_width_m=round(dist, 2))
+            crosswalk_id=cw.idx, single_crosswalk_id=sid, arm=cw.arm, crossing_width_m=round(dist, 2),
+            gate_vehicles=gate)
 
     # ------------------------------------------------------------------ jaywalk
     def _scan_boundary(self, p, normal, max_d, step=0.1):
@@ -212,7 +288,7 @@ class PedestrianSpawner:
         inset = float(self.pcfg["crosswalk_start_inset_m"])
         options = []
         for cw in imap.crosswalks.values():
-            if not cw.arm:
+            if not cw.arm or not self._is_walk(cw):                   # 보행자 신호가 '정지'인 횡단보도에서는 건너지 않는다
                 continue
             for sid in sorted(cw.stripes):
                 poly = cw.stripes[sid]
@@ -309,9 +385,9 @@ class PedestrianSpawner:
 
     def _waiting_one(self, rng, vehicle_footprints, placed, fails):
         wc = self.pcfg["waiting"]
-        cws = [c for c in self.imap.crosswalks.values() if c.arm]
+        cws = [c for c in self.imap.crosswalks.values() if c.arm and self._is_walk(c)]
         if not cws:
-            fails["no_crosswalk"] += 1
+            fails["no_walk_crosswalk"] += 1
             return None
         cw = rng.choice(cws)
         sid = rng.choice(sorted(cw.stripes))
@@ -334,6 +410,22 @@ class PedestrianSpawner:
         model, speed, _ = self._attrs(rng)
         delay = round(rng.uniform(*wc["start_delay_s"]), 2)
         wait = round(rng.uniform(*wc["wait_s"]), 2)
+        iv = self.unsafe_intervals(poly) if hasattr(self, "_ctx_vehicles") else []
+        if iv:
+            # 건너기 시작 시각(= delay + wait)부터 횡단 시간 동안이 지나가는 차량 점유 구간과 겹치지 않게 (delay, wait) 를 다시 뽑는다
+            dur = float(np.linalg.norm(e0 - s0)) / speed
+            ok = None
+            for _ in range(int(self.pcfg["clean"]["tries"])):
+                dl, wt = rng.uniform(*wc["start_delay_s"]), rng.uniform(*wc["wait_s"])
+                t = dl + wt
+                # 등장(dl)부터 횡단이 끝날 때까지 차량이 이 횡단보도를 지나가지 않아야 한다 (대기 중 통과 = 대기 보행자 미양보 라벨)
+                if all(t + dur <= lo or dl >= hi_ for lo, hi_, _v in iv):
+                    ok = (round(dl, 2), round(wt, 2))
+                    break
+            if ok is None:
+                fails["waiting_vehicle_overlap"] += 1
+                return None
+            delay, wait = ok
         return self._waiting_spawn(cw, sid, z, s0, e0, delay, wait, speed, model, rng, vehicle_footprints, placed, fails,
                                    "independent")
 
@@ -354,7 +446,7 @@ class PedestrianSpawner:
         extra = float(wc["turn_extra_s"]) if v.maneuver != "straight" else 0.0
         options = []
         for cw in imap.crosswalks.values():
-            if not cw.arm:
+            if not cw.arm or not self._is_walk(cw):
                 continue
             for sid in sorted(cw.stripes):
                 poly = cw.stripes[sid]

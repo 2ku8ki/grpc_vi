@@ -89,6 +89,19 @@ pedestrians:
     min_separation_m: 4.0           # 대기 보행자 시작점 ↔ 다른 보행자 시작점 최소 거리. 2.1 m 에서 MORAI spawn 이 'Unknown error' 로 거부됨(실측 seed 4)
     right_turn_prefer_exit_crosswalk: true   # 우회전 차량은 회전 후 나오는(진출) 횡단보도의 대기 보행자를 우선 (불가능하면 가장 빨리 지나는 횡단보도)
     max_walk_start_s: 14.0          # 건너기 시작 시각 상한 (관측 시간 25 s 안에 건너기를 끝내도록)
+  # 보행자 신호 준수: 횡단보도 보행자(crosswalk/waiting)는 그 횡단보도의 보행자 신호가 '보행'일 때만 건넌다.
+  # 보행 = 횡단보도 보행자 신호등이 MGeo 동기화 그룹으로 묶인 차량 접근로(phase_arm)가 녹색 (K-City: S 횡단보도=W 그룹, E=S, N=E, W=N).
+  # 결과: 녹색 축 직진 차량이 지나가는 횡단보도는 '정지'라 보행자가 건너지 않고, 회전 차량의 진출 횡단보도만 '보행'이다.
+  signal_compliance: true
+  # 우연히 겹치는 위반을 막는 '깨끗한 보행자': 의도한 충돌 보행자(target_vehicle)가 아닌 횡단보도 보행자는 지나가는 차량(최종 속도/경로 기준)과
+  # 같은 횡단보도를 점유하는 시간이 겹치지 않게 시작 시각을 고른다. 차량 점유 구간 = [앞 범퍼 도착 - margin, 뒤 범퍼 이탈 (+회전 보정) + margin].
+  clean:
+    margin_s: 3.0
+    max_start_delay_s: 12.0         # 차량을 피해 늦게 출발할 수 있는 한도 (관측 시간 안에 건너기 끝내도록 아래에서 한 번 더 제한)
+    tries: 60
+    gate_on_m: 1.0                  # 실행 중 게이팅: 차량 중심이 줄무늬에서 이 거리 이내 = '횡단보도 위'
+    gate_clear_m: 4.0               # 이 거리보다 멀어짐 = 차량 뒷부분까지 벗어남
+    gate_after_s: 1.0               # 벗어난 뒤 이만큼 더 기다렸다가 보행자 출발
   min_vehicle_clearance_m: 2.5    # 보행자 시작점/경로 ↔ 차량 초기 외곽 최소 거리
   min_ped_separation_m: 2.0
 
@@ -98,6 +111,11 @@ pedestrians:
 #   all_red     : 전 arm 적색
 # signal color 값은 AIMDrive traffic_light_override.py 상수 (RED=1, STRAIGHT_GREEN=16, LEFT_GREEN=32)
 signal_colors: {red: 1, straight_green: 16, left_green: 32}
+# 보행자 신호등 색 (MORAI TrafficLightInfo.color). null = 설정하지 않음(plan 에는 보행/정지 상태만 기록).
+# 2026-12-13 실측: 이 서버는 보행자 신호등(C119BS0100xx)을 ID 로 조회하지 못하고(get_traffic_light_info -> id -1, color -2),
+# 교차로 컨트롤러(IntTL7) 정보에도 차량 신호 4개만 나온다 → 색을 set 해도 readback 으로 검증할 수 없어 설정하지 않는다.
+# 따라서 보행자 '행동'만 신호를 지키고, MORAI 화면의 보행자 신호등 색이 그와 일치하는지는 보장하지 않는다.
+ped_signal_colors: {walk: null, stop: null}
 signal_green_includes_left: true   # 녹색 접근로 = 직진+좌회전 녹색 (16|32). false 면 직진만
 
 # 적색 접근로 정지 가능성 — MORAI NPC 실측(2026-12-12, 적색 전 접근로, 속도 30/40/50/60 kph × 정지선까지 4/8/12 m).
@@ -126,6 +144,7 @@ stoppability:
   run_decel_mps2: 12.0
   run_max_speed_kph: 75.0     # 이 속도로도 못 넘는(정지선에서 너무 먼) 차량은 신호위반 후보에서 제외
   min_cap_kph: 5.0
+  stop_margin_m: 1.0          # 비위반 차량은 정지선보다 이만큼 앞에서 서도록 제한 (실측 normal 20개 중 3개: 제동 한계 속도로 서면 NPC 가 정지선을 살짝 넘음)
 
 scenarios:
   normal:
@@ -144,7 +163,7 @@ scenarios:
     signal: {policy: random_axis}
     behavior: {speeding: {vehicles: [1, 2], speed_kph: [60, 80]}}
   pedestrian_yield_violation:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.4, left: 0.3, right: 0.3}}
+    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.4, right: 0.4}}   # 보행자 신호 준수 시 보행 횡단보도를 지나는 건 회전 차량뿐
     pedestrians: {crosswalk: [1, 3], jaywalk: [0, 0]}
     signal: {policy: random_axis}
     behavior: {no_yield_to_pedestrian: {vehicles: [1, 2]}}
@@ -167,12 +186,12 @@ scenarios:
     behavior: {}
     parking: {illegal: [1, 2], legal: [0, 1]}
   pedestrian_waiting:
-    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.4, left: 0.2, right: 0.4}}
+    vehicles: {count: [3, 6], target_speed_kph: [20, 35], maneuver_weights: {straight: 0.2, left: 0.3, right: 0.5}}
     pedestrians: {crosswalk: [0, 1], jaywalk: [0, 0], waiting: [1, 2]}
     signal: {policy: random_axis}
     behavior: {no_yield_to_waiting_pedestrian: {vehicles: [1, 2]}}
   compound:
-    vehicles: {count: [5, 8], target_speed_kph: [20, 45], maneuver_weights: {straight: 0.5, left: 0.25, right: 0.25}}
+    vehicles: {count: [5, 8], target_speed_kph: [20, 45], maneuver_weights: {straight: 0.3, left: 0.35, right: 0.35}}
     pedestrians: {crosswalk: [1, 2], jaywalk: [1, 2]}
     signal: {policy: random_axis}
     behavior:
@@ -208,6 +227,7 @@ live:
   # +2.0 m 는 8명이 아직 도로 안. 무단횡단 12명은 끝점이 도로 가장자리라 +0.5 m 부터 도로 밖 → 1.5 m 연장.
   ped_exit_extension_m: {crosswalk: 3.0, jaywalk: 1.5, waiting: 3.0}
   ped_kinematic_z_m: 0.0          # kinematic 이동 때 set_transform 에 넣는 지면 기준 높이
+  ped_gating: true                # 횡단보도 보행자는 먼저 지나가는 차량이 횡단보도를 벗어난 것을 확인한 뒤 출발 (pedestrians.clean.gate_*)
   ped_spawn_retry_s: 3.0          # 보행자 spawn 이 거부되면(MORAI: 근처에 보행자/차량이 있을 때 'Unknown error') 이 시간 동안 재시도
   ped_spawn_retry_gap_s: 0.3
   ped_buried_drop_m: 0.3          # 보행자 z 가 첫 샘플보다 이만큼 내려가면 묻힘 의심으로 리포트에 표시
@@ -221,6 +241,9 @@ live:
     yield_ped_on_crosswalk_margin_m: 1.0   # 횡단보도 줄무늬로부터 이 거리 안이면 '횡단보도 위'
     yield_min_vehicle_kph: 5.0             # 차량이 이 속도 이상이면 서행 정지가 아니라 통과로 본다
     yield_min_ped_kph: 0.5
+    speed_ignore_first_s: 0.5              # 출발 직후 이 시간의 속도는 판정하지 않음 (release 순간 목표 속도보다 0.2 km/h 정도 튀는 transient, 실측 normal 20개 중 2개)
+    jaywalk_crosswalk_margin_m: 1.0        # 무단횡단 = 도로 위를 걷는데 횡단보도 줄무늬에서 이 거리보다 멂 (설정 가정)
+    jaywalk_min_on_road_m: 2.0             # 그렇게 걸은 누적 거리가 이 이상이어야 위반
     waiting_zone_m: 4.0                    # 대기 보행자 = 횡단보도 줄무늬에서 이 거리 이내 대기 위치에 서 있는 보행자. 설정 가정
     waiting_max_move_m: 0.5                # 대기 위치에서 이만큼 벗어나면 걷기 시작한 것으로 본다 (속도 readback 대신 변위 사용)
     park_min_stationary_s: 10.0            # 금지구역에서 이 시간 이상 정지해 있으면 불법주정차. 실제 단속 시간(분 단위)은 시뮬 25 s 에 못 담아 짧게 둔 '설정 가정'
