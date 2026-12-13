@@ -1,8 +1,8 @@
-# K-City 교차로 랜덤 시나리오 생성기 (1~5단계 Dry-run + 6단계 MORAI 실행)
+# K-City 교차로 랜덤 시나리오 생성기 (1~5단계 Dry-run + 6단계 MORAI 실행 + 7단계 반복 실행)
 
 AIMDrive 코드를 **수정 없이 import 해서 재사용**하는 신규 패키지 `kcity_intersection/`.
 `plan/visualize/sweep` 은 MORAI 없이 지도·Spawn 위치·경로를 검증하고, `live` 는 계획을 MORAI gRPC 로 실제 실행해
-관측 결과(`outputs/live_<type>_seed<N>.json`)를 남긴다. 반복 실행/초기화 자동화(7단계)는 미구현.
+관측 결과(`outputs/live_<type>_seed<N>.json`)를 남긴다. `batch` 는 여러 (유형, seed) 를 연속 실행하며 초기화·재시도·이어하기·집계를 한다(7단계).
 
 ## 실행
 
@@ -13,11 +13,57 @@ python -m kcity_intersection.main plan --scenario compound --seed 3
 python -m kcity_intersection.main visualize --scenario compound --seed 3 [--show]
 python -m kcity_intersection.main sweep --seeds 0-49           # 반복 생성 + 독립 검증 통계
 python -m kcity_intersection.main live --scenario compound --seed 3 [--duration 25] [--keep]   # 6단계: MORAI 실행 (서버 필요)
+python -m kcity_intersection.main batch --scenarios compound,illegal_parking --seeds 0-9 --name a [--resume]   # 7단계: 반복 실행
 python -m pytest tests -q                                      # Fake 클라이언트 사용 — 서버 불필요
 ```
 
 산출물: `outputs/intersection_report.{json,md}`, `outputs/intersection_map.png`,
 `outputs/plan_<type>_seed<N>.json`, `outputs/intersection_<type>_seed<N>.png`.
+
+## 반복 실행 (7단계) `batch`
+
+`outputs/batch_<name>/` 에 에피소드별 `live_<type>_seed<N>.json`, 한 줄씩 즉시 기록되는 `manifest.jsonl`, 집계 `summary.json` 을 쓴다.
+- **월드는 첫 에피소드에서만 시작한다.** 이후는 내 `client_key` 액터 삭제 → 잔여 액터 확인(남으면 재삭제, 그래도 남으면 리포트 `ego.leftover_after_reset` 에 기록)
+  → Ego 위치 확인(1 m 이상 벗어나면 고정 위치로 복귀) → 신호 재설정. `start_world` 는 시뮬레이터를 재시작해 카메라가 사라질 수 있어 쓰지 않는다.
+  `--restart-every N` 이면 N 개마다 월드를 다시 시작한다(그때는 카메라를 다시 달아야 할 수 있다).
+- **실패 복구:** 에피소드에 오류가 있으면 클라이언트를 새로 만들고 월드를 다시 시작해 `--retries`(기본 1)번 재시도, 그래도 실패면 `failed` 로 기록하고 다음으로 넘어간다(`--stop-on-error` 면 중단).
+- **검증 실패 계획**은 서버에 아무것도 보내지 않고 `invalid` 로 기록한다.
+- **이어하기 `--resume`:** 오류 없이 끝났고 `plan_sha256` 이 같은 리포트는 건너뛴다(`skipped`). 계획 생성 코드/설정을 바꾸면 해시가 달라져 다시 실행된다.
+- **집계(`summary.json`)**: 유형별 에피소드 수, 관측 위반 건수, *계획 대비 재현율*(`planned.<type>.reproduced/planned`), 계획에 없던 위반(`unplanned_events`), 충돌, 초기화 잔여 액터 에피소드 수, 보행자 teleport 에피소드 수.
+- 에피소드 순서는 seed 우선(seed 별로 유형을 번갈아)이라 중간에 멈춰도 유형이 고르게 쌓인다. 설정은 `live.batch`.
+
+## 보행자 높이(z) 규약 — 실측
+
+`Actor.set_transform` 의 z 는 절대 ENU 높이가 아니라 **지면 기준 높이**다(9개 지점에서 z=0 → 읽은 z 가 안착한 지면 z 와 일치, +0.3 → 지면 +0.3, -0.5 → 지면 -0.5). spawn 은 절대 z 를 쓰고 중력으로 안착한다.
+계획 z(≈ -0.5 m)를 set_transform 에 넣으면 보행자가 지면 아래 0.5 m+ 묻힌다 → kinematic 이동은 `live.ped_kinematic_z_m`(0.0)을 쓴다. 리포트의 보행자별 `z_first/z_min/z_drop_m` 과
+`summary.pedestrians_buried_suspect`(z 가 첫 샘플보다 `ped_buried_drop_m` 이상 내려간 보행자)로 확인한다.
+
+## 도착한 보행자 처리 (`live.ped_after_arrival`)
+
+실측(seed 2): 보행자가 도착 5~10 s 후 시나리오 끝(25 s)까지 종점에 서 있어서 CCTV 영상에서 '횡단 대기' 같은 모호한 정지 보행자가 됐다.
+기본값 `despawn`: 종점에서 정지시킨 뒤 `ped_despawn_dwell_s`(1.0 s) 뒤 제거한다(`Actor.destroy` 는 반환값이 없어 이후 폴링에서 사라졌는지로 `despawn_confirmed` 확인). 라벨은 제거 전 궤적으로 계산하므로 변하지 않는다.
+계획 끝점은 횡단보도 줄무늬의 끝 가장자리(= 도로 가장자리)라 거기서 멈추고 사라지면 영상에서 횡단보도 *위*에서 사라진다(사용자 확인) → `ped_exit_extension_m`(횡단보도 3.0 m, 무단횡단 1.5 m)만큼 같은 방향으로 더 걸어 도로 밖에서 멈추고 제거한다.
+지도 확인: 횡단보도 보행자 61명 전원 +3.0 m 면 drivable 밖(+2.0 m 는 8명이 아직 도로 안). 도착 판정은 계획 끝점 이상 진행했는지로 한다. 연장 구간 지형(연석/인도/풀밭)은 확인하지 못했다 — 영상으로 확인 필요.
+`stand` 로 두면 종점에 계속 세워 둔다. '횡단하려는(대기) 보행자'는 의도적으로 횡단보도 앞에 서 있다가 건너기 시작하는 별도 시나리오로 만들어야 한다(미구현).
+
+## Ego 정지 제어 (`live.ego.hold`)
+
+CCTV 카메라가 Ego 에 붙어 있어 Ego 가 움직이면 화면이 흔들린다. 시나리오 시작 시(신호·NPC 생성 전) 순서대로 적용한다(전부 AIMDrive 클라이언트의 기존 메서드):
+`set_ego_control_mode_auto`(AUTO 모드로 바꾸고 실제 모드 확인) → `reset_ego_motion`(cruise 끄기 + steer 0 / speed 0 / **brake 1.0** / throttle 0 + 속도 0) → 기어 **P**(`GEAR_MODE_P`).
+실행 중에는 `refresh_s`(1 s)마다 정지 명령을 다시 보내고, Ego 가 `drift_tol_m`(0.5 m) 이상 밀리면 고정 위치로 되돌린다. 리포트 `ego_hold`: 단계별 성공 여부, 최대 이동량/속도, 복귀 횟수, `held`.
+`batch` 의 `summary.json` 은 유형별 `ego_not_held` 로 Ego 가 안 잡힌 에피소드 수를 센다. 정지 제어를 끄려면 `hold.enabled: false`. 주의: AUTO 모드 + 기어 P 이므로 이후 MORAI 에서 키보드로 Ego 를 몰려면 모드를 바꿔야 한다.
+
+## 카메라 가시성 라벨 (`camera_rig.py`)
+
+Ego(고정) 에 붙은 CCTV 5대(센서셋 `kcity_intersection/config/sensor_set_vi2_ports.json`, 카메라 k 의 UDP 포트 = 9090+k)의 월드 pose 를 계산해
+이벤트마다 *어느 카메라에 보이는지* 와 전역 차량 ID 를 리포트에 기록한다. 카메라 2~5 = 학습/판정용(primary), 1 = 보조(궤적 연결·횡단보도 대기 구역 확인).
+- 이벤트 필드: `global_id`(= 계획의 vehicle_id, 카메라 간 같은 차량의 정답 ID), `cameras`(이벤트 시각에 보이는 카메라), `cameras_primary`,
+  `cameras_window`(이벤트 -2 s~+1 s 사이 한 번이라도 보인 카메라), `judgeable_cameras`(보행자 양보는 차량·보행자가 *동시에* 보이는 카메라, 그 외는 차량이 보이는 카메라; primary 우선),
+  `vehicle_px`(차량 중심 픽셀·깊이·차폭 픽셀), `y_ambiguous`.
+- 리포트 `cameras.tracks[<id>]`: 객체(차량/보행자/주정차)별 카메라 가시 구간 `intervals{카메라:[[t0,t1]..]}`, 처음 보인 순서 `first_seen_order`(우회전 등의 카메라 간 인계 순서), `primary_coverage`.
+- 규약(`live.ego.camera_rig`): 카메라 yaw = Ego yaw + yaw_sign*카메라 yaw (**yaw_sign=+1**, 카메라 3 화면에서 30 km/h 표지 위치로 확정), pitch 양수 = 아래,
+  카메라 2/3/4/5 가 보는 접근로 = S/E/W/N. Y 축 부호도 확정(+Y = Ego 좌측; 카메라 4 화면의 W 횡단보도 위치로 확인). `y_sign_confirmed: false` 로 두면 반대 부호에서 결과가 달라지는 이벤트를 `y_ambiguous` 로 표시한다.
+- 한계: 가림(차량/건물)은 모델링하지 않고, 차량/보행자 *중심점* 이 화면 안인지만 본다. `batch` 의 `summary.json` 은 유형별로 `events_seen_by_primary`, `events_by_judgeable_camera`, `events_y_ambiguous` 를 집계한다.
 
 ## 사용한 지도 (중요)
 
@@ -37,7 +83,8 @@ python -m pytest tests -q                                      # Fake 클라이�
 | `intersection_map.py` | 교차로 식별, arm/기동/정지선/신호/횡단보도 매칭, 주행가능 폴리곤 검증 |
 | `vehicle_spawner.py` | Link 중심선 기반 차량 spawn + 경로 |
 | `pedestrian_spawner.py` | 정상 횡단 / 무단횡단 (차량 로직과 분리) |
-| `intersection_scenario.py` | 시나리오 계획 생성, seed 재현, 독립 검증기, `run_live`(미구현) |
+| `intersection_scenario.py` | 시나리오 계획 생성, seed 재현, 독립 검증기, `run_live` |
+| `batch.py` | 7단계: 반복 실행(초기화/재시도/이어하기/집계) |
 | `morai_runner.py` | 6단계: 계획 → MORAI 실행(AIMDrive `MoraiGrpcClient` 재사용), 관측/판정/보고서 |
 | `visualize_intersection.py` | matplotlib 검증 시각화 |
 | `main.py` | CLI |

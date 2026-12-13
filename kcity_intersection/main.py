@@ -5,6 +5,7 @@
   python -m kcity_intersection.main visualize --scenario compound --seed 3 [--show]
   python -m kcity_intersection.main sweep --seeds 0-49 --scenario all   # 반복 생성 + 독립 검증 통계
   python -m kcity_intersection.main live --scenario compound --seed 3 [--duration 25] [--keep]   # 6단계: MORAI 실행
+  python -m kcity_intersection.main batch --scenarios compound,illegal_parking --seeds 0-9 --name a [--resume]   # 7단계: 반복 실행
 """
 from __future__ import annotations
 
@@ -171,6 +172,25 @@ def cmd_live(a):
     return 1 if report["errors"] else 0
 
 
+def cmd_batch(a):
+    from .batch import BatchRunner, build_jobs
+    sc = IntersectionScenario.from_config(a.config)
+    scen = SCENARIOS if a.scenarios == "all" else [x.strip() for x in a.scenarios.split(",")]
+    for t in scen:
+        if t not in SCENARIOS:
+            print(f"알 수 없는 시나리오 유형: {t} (가능: {', '.join(SCENARIOS)})")
+            return 2
+    jobs = build_jobs(scen, list(_seeds(a.seeds)))
+    out = _resolve(sc.cfg["paths"]["output_dir"]) / f"batch_{a.name}"
+    print(f"batch: {len(jobs)} 에피소드 ({','.join(scen)} x seeds {a.seeds}) -> {out}")
+    summary = BatchRunner(sc, out).run(jobs, duration_s=a.duration, resume=a.resume, retries=a.retries,
+                                       restart_every=a.restart_every, stop_on_error=a.stop_on_error)
+    print(json.dumps({k: summary[k] for k in ("jobs", "completed", "status", "by_scenario", "elapsed_s")},
+                     ensure_ascii=False, indent=2))
+    print("wrote:", out / "summary.json")
+    return 0 if set(summary["status"]) <= {"ok", "skipped"} else 1
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="kcity_intersection", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -206,6 +226,16 @@ def build_parser():
     lv.add_argument("--duration", type=float, help="관측 시간(s). 기본: live.duration_s")
     lv.add_argument("--keep", action="store_true", help="종료 후 액터를 지우지 않음 (MORAI 화면에서 직접 확인)")
     lv.set_defaults(fn=cmd_live)
+    b = sub.add_parser("batch", help="7단계: 여러 시나리오/seed 를 연속 실행 (월드 재시작 없이 초기화, 실패 재시도, 이어하기)")
+    b.add_argument("--scenarios", default="all", help="쉼표 구분 유형 또는 all")
+    b.add_argument("--seeds", default="0-4", help="예: 0-9 또는 1,3,7")
+    b.add_argument("--name", default="run", help="결과 폴더 outputs/batch_<name>/")
+    b.add_argument("--duration", type=float, help="에피소드당 관측 시간(s)")
+    b.add_argument("--resume", action="store_true", help="오류 없이 끝난 같은 계획의 리포트는 건너뜀")
+    b.add_argument("--retries", type=int, help="실패 시 재시도 횟수 (기본 live.batch.retries)")
+    b.add_argument("--restart-every", type=int, help="N 개마다 월드 재시작 (기본 live.batch.restart_every, 0=첫 에피소드만)")
+    b.add_argument("--stop-on-error", action="store_true")
+    b.set_defaults(fn=cmd_batch)
     return ap
 
 

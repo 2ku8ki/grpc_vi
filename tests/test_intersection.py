@@ -88,12 +88,15 @@ class _Actor:
         return True
 
     def set_transform(self, tf):                                           # Actor.set_transform — 위치를 그대로 옮긴다
-        self.log.append(("set_transform", self.aid, tf[0], tf[1]))
+        self.log.append(("set_transform", self.aid, tf[0], tf[1], tf[2]))
         self.owner.pos[self.aid] = tf
         return True
 
     def destroy(self):
         self.log.append(("destroy", self.aid))
+        if self.owner is not None:
+            self.owner.pos.pop(self.aid, None)
+            self.owner.walking.pop(self.aid, None)
 
 
 class FakeGrpc:
@@ -110,7 +113,13 @@ class FakeGrpc:
     def make_transform(self, x, y, z, yaw): return _Tf((x, y, z, yaw))
     def start_world(self, tf): self.log.append(("start_world", tf))
     def resume_world(self): self.log.append(("resume",))
-    def set_ego_transform(self, tf): self.ego = tf; return True
+    def set_ego_transform(self, tf): self.ego = tf; self.log.append(("ego_set_transform", tf[0], tf[1])); self.pos["EGO"] = tf; return True
+    def get_ego(self):
+        g = self
+        return type("E", (), {"get_id": lambda s: "EGO", "set_vehicle_gear": lambda s, gear: g.log.append(("ego_gear", gear)) or True})()
+    def set_ego_control_mode_auto(self): self.log.append(("ego_mode_auto",)); return True
+    def reset_ego_motion(self): self.log.append(("ego_reset_motion",)); return True
+    def stop_ego_control(self): self.log.append(("ego_stop",)); return True
     def get_ego_xy(self): return self.ego[0], self.ego[1]
     def reset_actors(self): self.log.append(("reset_actors",)); return True
 
@@ -147,8 +156,8 @@ class FakeGrpc:
         for aid, d in self.walking.items():                           # 걷는 보행자는 폴링마다 1.0 m 전진
             x, y, z, yaw = self.pos[aid]
             self.pos[aid] = (x + d[0], y + d[1], z, yaw)
-        st = [NS(actor_info=NS(id=NS(value=aid)), transform=NS(location=NS(x=tf[0], y=tf[1])),
-                 velocity=NS(x=5.0, y=0.0, z=0.0),
+        st = [NS(actor_info=NS(id=NS(value=aid)), transform=NS(location=NS(x=tf[0], y=tf[1], z=tf[2])),
+                 velocity=NS(x=0.0 if aid == "EGO" else 5.0, y=0.0, z=0.0),
                  vehicle_state=NS(current_link_info=NS(id=NS(value="L")), collision_objects=[]))
               for aid, tf in self.pos.items()]
         return NS(states=st)
@@ -196,7 +205,8 @@ def test_live_commands_units_and_order(sc):
         dx, dy = p["end"][0] - p["start"][0], p["end"][1] - p["start"][1]
         assert abs(e[2] - p["speed_mps"] * 3.6) < 1e-9                                        # velocity = km/h
         assert e[3] == 0.0 and e[5] is True                                                   # active_dist=0, start_action
-        assert abs(e[4] - (math.hypot(dx, dy) + 2.0)) < 1e-9                                  # move_dist = 길이 + 2 m
+        ext = sc.cfg["live"]["ped_exit_extension_m"].get(p["kind"], 0.0)
+        assert abs(e[4] - (math.hypot(dx, dy) + ext + 2.0)) < 1e-9                           # move_dist = 길이 + 횡단보도 밖 연장 + 2 m
         assert abs(math.cos(math.radians(e[6])) * math.hypot(dx, dy) - dx) < 1e-6             # yaw = 진행 방향
         walk = [x for x in L if x[0] == "ped_control" and x[3] > 0
                 and abs(x[3] - p["speed_mps"] * 3.6) < 1e-9 and abs(x[2] - e[6]) < 1e-9]       # Euler yaw + km/h 로 걷기 명령
@@ -503,8 +513,8 @@ def test_illegal_parking_label_needs_restricted_zone_and_long_stop(sc):
 
 
 def test_parked_vehicle_is_spawned_paused_and_never_released(sc):
-    plan = sc.generate("illegal_parking", 1)
-    assert plan.parked
+    # 주정차는 이동 차량 경로·간격 제약 때문에 못 놓이는 seed 가 있다(모델 풀이 바뀌면 달라짐) → 놓인 첫 seed 를 쓴다
+    plan = next(p for p in (sc.generate("illegal_parking", s) for s in range(12)) if p.parked)
     g, rep = _run_fake(sc, plan, duration=10.0)
     for k in plan.parked:
         assert ("spawn_vehicle", k["vehicle_id"], 0.0, False, True) in g.log           # 정지(pause) 상태로 spawn
@@ -527,3 +537,380 @@ def test_right_turn_on_red_is_planned_only_for_designated_violators(sc):
                     n += 1
             assert not sc.validate(plan)
     assert n >= 5
+
+
+# ---------------------------------------------------------------- 7단계: 배치(반복 실행/초기화)
+class _BatchFake(FakeGrpc):
+    """reset_actors 가 실제로 액터를 지우는 Fake (잔여물 확인 로직 검증용)."""
+
+    def __init__(self, fail_spawn=False, keep_on_reset=False):
+        super().__init__()
+        self.fail_spawn, self.keep_on_reset = fail_spawn, keep_on_reset
+        self.ego = (0.0, 0.0, 0.0, 0.0)
+
+    def reset_actors(self):
+        self.log.append(("reset_actors",))
+        if not self.keep_on_reset:
+            self.pos = {k: v for k, v in self.pos.items() if k == "EGO"}
+            self.walking.clear()
+        return True
+
+    def spawn_vehicle(self, *a, **k):
+        if self.fail_spawn:
+            raise RuntimeError("boom")
+        return super().spawn_vehicle(*a, **k)
+
+
+def _batch(sc, tmp_path, fakes, **kw):
+    """fakes: 팩토리가 차례로 돌려줄 Fake 목록. 반환: (BatchRunner, 만들어진 Fake 목록)"""
+    from kcity_intersection.batch import BatchRunner
+    from kcity_intersection.morai_runner import LiveRunner
+    made, t = [], {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+
+    def factory():
+        g = fakes.pop(0) if fakes else _BatchFake()
+        made.append(g)
+        return LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock)
+    return BatchRunner(sc, tmp_path, runner_factory=factory, sleep=lambda s: None, clock=clock), made
+
+
+def test_batch_starts_world_once_and_resets_between_episodes(sc, tmp_path):
+    import json
+    b, made = _batch(sc, tmp_path, [])
+    jobs = [("compound", 3), ("signal_violation", 1), ("normal", 2)]
+    s = b.run(jobs, duration_s=10.0, retries=0)
+    L = made[0].log
+    assert len(made) == 1 and s["status"] == {"ok": 3}
+    assert sum(1 for e in L if e[0] == "start_world") == 1                       # 월드 재시작은 첫 에피소드만 (카메라 유지)
+    assert sum(1 for e in L if e[0] == "reset_actors") >= 2 * 3                  # 에피소드마다 시작/끝 정리
+    lines = [json.loads(x) for x in (tmp_path / "manifest.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["key"] for r in lines] == ["compound_seed3", "signal_violation_seed1", "normal_seed2"]
+    assert [r["brief"]["world_reused"] for r in lines] == [False, True, True]
+    assert all(r["brief"]["leftover_after_reset"] in (None, []) for r in lines)
+    assert (tmp_path / "live_compound_seed3.json").exists() and (tmp_path / "summary.json").exists()
+
+
+def test_batch_restart_every_restarts_world(sc, tmp_path):
+    b, made = _batch(sc, tmp_path, [])
+    b.run([("normal", 1), ("normal", 2), ("normal", 3), ("normal", 4)], duration_s=5.0, retries=0, restart_every=2)
+    assert sum(1 for e in made[0].log if e[0] == "start_world") == 2
+
+
+def test_batch_failed_episode_is_retried_with_fresh_client(sc, tmp_path):
+    b, made = _batch(sc, tmp_path, [_BatchFake(fail_spawn=True)])
+    s = b.run([("normal", 1), ("normal", 2)], duration_s=5.0, retries=1)
+    assert s["status"] == {"ok": 2}
+    assert len(made) == 2 and made[1] is not made[0]                              # 실패 후 새 클라이언트
+    assert any(e[0] == "start_world" for e in made[1].log)                        # 복구 = 월드 재시작
+    first = next(r for r in s["episodes"] if r["key"] == "normal_seed1")
+    assert first["attempts"] == 2
+
+
+def test_batch_gives_up_after_retries_and_continues(sc, tmp_path):
+    b, made = _batch(sc, tmp_path, [_BatchFake(fail_spawn=True), _BatchFake(fail_spawn=True)])
+    s = b.run([("normal", 1), ("normal", 2)], duration_s=5.0, retries=1)
+    assert s["status"] == {"failed": 1, "ok": 1}                                  # 첫 에피소드는 포기, 다음은 계속
+    s2 = _batch(sc, tmp_path / "x", [_BatchFake(fail_spawn=True)])[0].run(
+        [("normal", 1), ("normal", 2)], duration_s=5.0, retries=0, stop_on_error=True)
+    assert s2["completed"] == 1
+
+
+def test_batch_resume_skips_finished_episodes_and_invalid_plans_never_reach_server(sc, tmp_path, monkeypatch):
+    b, made = _batch(sc, tmp_path, [])
+    b.run([("normal", 1), ("normal", 2)], duration_s=5.0, retries=0)
+    b2, made2 = _batch(sc, tmp_path, [])
+    s = b2.run([("normal", 1), ("normal", 2), ("normal", 3)], duration_s=5.0, retries=0, resume=True)
+    assert s["status"] == {"skipped": 2, "ok": 1}
+    assert sum(1 for e in made2[0].log if e[0] == "spawn_vehicle") > 0
+    assert any(e[0] == "start_world" for e in made2[0].log)                        # 새로 실행한 첫 에피소드는 월드를 시작
+
+    b3, made3 = _batch(sc, tmp_path / "inv", [])
+    monkeypatch.setattr(sc, "validate", lambda p: ["bad"])
+    s3 = b3.run([("normal", 1)], duration_s=5.0, retries=0)
+    assert s3["status"] == {"invalid": 1} and made3[0].log == []
+
+
+def test_batch_records_leftover_actors_and_aggregates_planned_reproduction(sc, tmp_path):
+    b, made = _batch(sc, tmp_path, [_BatchFake(keep_on_reset=True)])
+    s = b.run([("signal_violation", 1), ("signal_violation", 2)], duration_s=10.0, retries=0)
+    assert s["by_scenario"]["signal_violation"]["episodes_with_leftover"] == 1    # 첫 에피소드는 reset 직후라 비어 있고, 2번째만 잔여물
+    planned = s["by_scenario"]["signal_violation"]["planned"]
+    assert planned and all(set(v) == {"planned", "reproduced"} for v in planned.values())
+
+
+def test_build_jobs_is_seed_major_and_deduplicated():
+    from kcity_intersection.batch import build_jobs
+    assert build_jobs(["a", "b"], [1, 2, 1]) == [("a", 1), ("b", 1), ("a", 2), ("b", 2)]
+
+
+# ---------------------------------------------------------------- 카메라 가시성 라벨
+def _rig(sc, **over):
+    import copy
+    from kcity_intersection.camera_rig import CameraRig
+    cfg = copy.deepcopy(sc.cfg)
+    cfg["live"]["ego"]["camera_rig"].update(over)
+    return CameraRig.from_config(cfg)
+
+
+def test_camera_rig_matches_morai_screenshot_calibration(sc):
+    """카메라 3 화면: 30 km/h 표지(77.6, 1188.9, z≈2.1 m)가 화면 중앙 오른쪽에 보인다 → yaw 는 Ego yaw 에 더한다. 반대 부호면 안 보인다."""
+    import numpy as np
+    sign = np.array([77.6, 1188.9, -0.32 + 2.1])
+    u, v, d = _rig(sc, yaw_sign=1).project(sign, 3)
+    assert 320 < u < 640 and 0 < v < 240 and 10 < d < 16                      # 중앙보다 오른쪽, 위쪽, 약 13 m
+    assert _rig(sc, yaw_sign=-1).project(sign, 3) is None
+    # 카메라 2~5 는 접근로 S,E,W,N 을 하나씩 본다 (config looks_at_arm)
+    r = _rig(sc)
+    for cam, arm in sc.cfg["live"]["ego"]["camera_rig"]["looks_at_arm"].items():
+        A = sc.imap.arms[arm]
+        cw = np.array(list(sc.imap.crosswalks[A.crosswalk].stripes.values())).reshape(-1, 2).mean(axis=0)
+        assert int(cam) in r.seen(np.array([*cw, -0.32]))
+
+
+def test_camera_event_annotation(sc):
+    import numpy as np
+    from kcity_intersection.camera_rig import annotate, _intervals
+    r = _rig(sc)
+    plan = sc.generate("compound", 3).to_dict()
+    v = plan["vehicles"][0]
+    vid = v["vehicle_id"]
+    cw = np.array(list(sc.imap.crosswalks[sc.imap.arms["E"].crosswalk].stripes.values())).reshape(-1, 2).mean(axis=0)
+    rows = [{"t": float(t), "x": float(cw[0]), "y": float(cw[1]), "speed_kph": 20.0} for t in range(4)]
+    out = {"events": [{"type": "red_light", "vehicle_id": vid, "t_s": 1.0}]}
+    info = annotate(out, plan, {vid: rows}, r)
+    e = out["events"][0]
+    assert e["global_id"] == vid and 3 in e["cameras"] and 3 in e["judgeable_cameras"]
+    assert set(e["judgeable_cameras"]) <= set(r.primary) and e["vehicle_px"]["width_px"] > 0
+    assert info["tracks"][vid]["intervals"][3] == [[0.0, 3.0]] and info["tracks"][vid]["primary_coverage"] == 1.0
+    assert _intervals([0.0, 0.5, 3.0, 3.5], 1.0) == [[0.0, 0.5], [3.0, 3.5]]
+    assert info["rig"]["cameras"][3]["udp_port"] == 9093 and info["rig"]["y_sign_confirmed"]
+
+
+def test_camera_y_sign_ambiguity_flag_and_pedestrian_needs_both_visible(sc):
+    import numpy as np
+    from kcity_intersection.camera_rig import annotate
+    r = _rig(sc, y_sign_confirmed=False)
+    plan = sc.generate("compound", 3).to_dict()
+    vid, pid = plan["vehicles"][0]["vehicle_id"], plan["pedestrians"][0]["ped_id"]
+    z = -0.32
+    pt = next(np.array([x, y, z]) for x in range(30, 110, 2) for y in range(1160, 1240, 2)
+              if set(r.seen(np.array([x, y, z]))) != set(r.seen(np.array([x, y, z]), -1)))   # Y 부호에 따라 달라지는 지점이 존재
+    rows = [{"t": 0.0, "x": float(pt[0]), "y": float(pt[1]), "speed_kph": 10.0}]
+    out = {"events": [{"type": "red_light", "vehicle_id": vid, "t_s": 0.0}]}
+    annotate(out, plan, {vid: rows}, r)
+    assert out["events"][0]["y_ambiguous"] is True
+    far = [{"t": 0.0, "x": 500.0, "y": 500.0, "speed_kph": 3.0}]                  # 보행자는 모든 카메라 밖
+    cw = np.array(list(sc.imap.crosswalks[sc.imap.arms["E"].crosswalk].stripes.values())).reshape(-1, 2).mean(axis=0)
+    veh = [{"t": 0.0, "x": float(cw[0]), "y": float(cw[1]), "speed_kph": 10.0}]
+    out = {"events": [{"type": "ped_yield_violation", "vehicle_id": vid, "ped_id": pid, "t_s": 0.0}]}
+    annotate(out, plan, {vid: veh, pid: far}, r)
+    assert out["events"][0]["cameras"] and out["events"][0]["judgeable_cameras"] == []   # 차량만 보이면 양보 위반을 판단할 수 없다
+
+
+def test_live_report_has_camera_tracks_and_batch_counts_event_visibility(sc, tmp_path):
+    plan = sc.generate("compound", 3)
+    g, rep = _run_fake(sc, plan)
+    assert set(rep["cameras"]["tracks"]) >= {v["vehicle_id"] for v in plan.vehicles}
+    assert rep["cameras"]["rig"]["primary"] == [2, 3, 4, 5]
+    from kcity_intersection.batch import aggregate
+    rec = {"status": "ok", "scenario": "x", "brief": {
+        "observed_violations": {}, "planned_vs_observed": [], "unplanned_events": [], "collisions": {},
+        "pedestrians_teleported": [], "leftover_after_reset": [],
+        "events": [{"type": "red_light", "judgeable_cameras": [3], "cameras_primary": [3], "y_ambiguous": False},
+                   {"type": "red_light", "judgeable_cameras": [], "cameras_primary": [], "y_ambiguous": True}]}}
+    s = aggregate([rec])["by_scenario"]["x"]
+    assert (s["events"], s["events_seen_by_primary"], s["events_y_ambiguous"], s["events_by_judgeable_camera"]) == (2, 1, 1, {"3": 1})
+
+
+# ---------------------------------------------------------------- Ego 정지 제어
+def test_ego_hold_controls_are_applied_in_order_and_refreshed(sc):
+    plan = sc.generate("compound", 3)
+    g, rep = _run_fake(sc, plan, duration=30.0)
+    L = [e[0] for e in g.log]
+    assert L.index("ego_set_transform") < L.index("ego_mode_auto") < L.index("ego_reset_motion") < L.index("ego_gear")
+    assert ("ego_gear", 1) in g.log                                                    # GEAR_MODE_P = 1 (actor_enum.proto)
+    assert L.index("ego_gear") < L.index("signal")                                    # 신호/NPC 생성 전에 Ego 부터 고정
+    assert L.count("ego_stop") >= 2                                                   # refresh_s 마다 정지 명령 재전송
+    h = rep["ego_hold"]
+    assert h["held"] is True and all(h["steps"].values()) and h["max_drift_m"] == 0.0 and h["samples"] > 0
+    assert rep["summary"]["ego_hold"]["held"] is True
+
+
+def test_ego_pushed_away_is_returned_and_reported_as_not_held(sc):
+    class Pushed(FakeGrpc):
+        def _states(self, vehicle, pedestrian, obstacle):
+            if "EGO" in self.pos and not getattr(self, "_pushed", False) and self.n:
+                x, y, z, yaw = self.pos["EGO"]
+                self.pos["EGO"] = (x + 2.0, y, z, yaw)                                  # NPC 에 밀린 것처럼 2 m 이동
+                self._pushed = True
+            return super()._states(vehicle, pedestrian, obstacle)
+    from kcity_intersection.morai_runner import LiveRunner
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    g = Pushed()
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(sc.generate("normal", 1), duration_s=15.0)
+    h = rep["ego_hold"]
+    assert h["corrections"] >= 1 and h["max_drift_m"] >= 2.0 and h["held"] is False
+    assert sum(1 for e in g.log if e[0] == "ego_set_transform") >= 2                  # 시작 시 1번 + 복귀
+
+
+def test_ego_hold_failure_is_recorded_but_does_not_abort_the_run(sc):
+    class NoAuto(FakeGrpc):
+        def set_ego_control_mode_auto(self):
+            raise RuntimeError("mode refused")
+    from kcity_intersection.morai_runner import LiveRunner
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=NoAuto(), sleep=lambda s: None, clock=clock).run(sc.generate("normal", 1), duration_s=10.0)
+    assert not rep["errors"] and rep["summary"]["vehicles_spawned"].split("/")[0] != "0"
+    assert rep["ego_hold"]["steps"]["control_mode_auto"] is False and rep["ego_hold"]["held"] is False
+    assert any("mode refused" in e for e in rep["ego_hold"]["errors"])
+
+
+def test_ego_hold_can_be_disabled_and_batch_counts_unheld_episodes(sc):
+    import copy
+    from kcity_intersection.intersection_scenario import IntersectionScenario
+    from kcity_intersection.morai_runner import LiveRunner
+    from kcity_intersection.batch import aggregate
+    s2 = copy.copy(sc)
+    s2.cfg = copy.deepcopy(sc.cfg)
+    s2.cfg["live"]["ego"]["hold"]["enabled"] = False
+    g = FakeGrpc()
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(s2, grpc=g, sleep=lambda s: None, clock=clock).run(sc.generate("normal", 1), duration_s=8.0)
+    assert rep["ego_hold"] == {"enabled": False} and not [e for e in g.log if e[0].startswith("ego_") and e[0] != "ego_set_transform"]
+    b = {"observed_violations": {}, "planned_vs_observed": [], "unplanned_events": [], "collisions": {},
+         "pedestrians_teleported": [], "leftover_after_reset": []}
+    agg = aggregate([{"status": "ok", "scenario": "x", "brief": {**b, "ego_hold": {"held": False}}},
+                     {"status": "ok", "scenario": "x", "brief": {**b, "ego_hold": {"held": True}}}])
+    assert agg["by_scenario"]["x"]["ego_not_held"] == 1
+
+
+def test_kinematic_pedestrian_uses_ground_relative_z_not_plan_z(sc):
+    """실측: set_transform 의 z 는 지면 기준 높이. 계획 z(≈-0.5)를 그대로 넣으면 보행자가 지면 아래로 묻힌다(사용자 영상에서 확인)."""
+    import math
+
+    class _NoWalk(dict):
+        def __setitem__(self, k, v):
+            pass
+
+    class Blocked(FakeGrpc):
+        def __init__(self):
+            super().__init__()
+            self.walking = _NoWalk()
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("compound", 3)
+    g, t = Blocked(), {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=30.0)
+    steps = [e for e in g.log if e[0] == "set_transform" and e[1] in {p["actor_id"] for p in rep["pedestrians"] if p.get("actor_id")}]
+    assert steps and all(abs(e[4] - sc.cfg["live"]["ped_kinematic_z_m"]) < 1e-9 for e in steps)
+    assert any(p["z_min"] is not None for p in rep["pedestrians"])
+
+
+def test_buried_pedestrian_is_flagged(sc):
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("compound", 3).to_dict()
+    p = plan["pedestrians"][0]
+    rows = [{"t": 0.0, "x": p["start"][0], "y": p["start"][1], "z": -0.7, "speed_kph": 0.0},
+            {"t": 1.0, "x": p["start"][0], "y": p["start"][1], "z": -1.5, "speed_kph": 3.0}]
+    r = LiveRunner(sc)
+    out = r._summ_ped(p, {"ped_id": p["ped_id"], "spawned": True}, rows)
+    assert out["buried_suspect"] is True and abs(out["z_drop_m"] - 0.8) < 1e-9
+    rows[1]["z"] = -0.72
+    assert r._summ_ped(p, {"ped_id": p["ped_id"], "spawned": True}, rows)["buried_suspect"] is False
+
+
+def test_camera4_screenshot_calibrates_y_sign(sc):
+    """카메라 4 화면(2026-12-13): W 횡단보도 줄무늬 중심이 (285,281)px 에 보인다. y_sign=+1 예측 (298,290), -1 예측 (292,154)."""
+    import numpy as np
+    cw = np.array(list(sc.imap.crosswalks[sc.imap.arms["W"].crosswalk].stripes.values())).reshape(-1, 2).mean(axis=0)
+    pt = np.array([*cw, -0.7])
+    u, v, _ = _rig(sc, y_sign=1).project(pt, 4)
+    assert abs(u - 285) < 30 and abs(v - 281) < 30
+    u2, v2, _ = _rig(sc, y_sign=-1).project(pt, 4)
+    assert abs(v2 - 281) > 100
+
+
+def test_arrived_pedestrians_are_removed_not_left_standing_at_the_crosswalk_end(sc):
+    """실측(seed 2): 보행자가 도착 5~10 s 후 25 s 까지 종점에 서 있어 '횡단 대기'처럼 보였다 → 도착 후 dwell 뒤 제거."""
+    import copy
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("compound", 3)
+    g, rep = _run_fake(sc, plan, duration=40.0)
+    dw = sc.cfg["live"]["ped_despawn_dwell_s"]
+    peds = [p for p in rep["pedestrians"] if p["arrived"]]
+    assert peds
+    for p in peds:
+        assert p["despawned_t_s"] is not None and p["despawned_t_s"] - p["stopped_t_s"] >= dw
+        assert ("destroy", p["actor_id"]) in g.log and p["despawn_confirmed"] is True   # 이후 폴링에서 사라짐
+        assert p["samples"] and rep["violations"] is not None
+    # 이동 중인 보행자는 제거하지 않는다: 도착 전 샘플에서 destroy 가 앞서지 않음
+    for p in peds:
+        assert g.log.index(("destroy", p["actor_id"])) > max(i for i, e in enumerate(g.log) if e[:2] == ("ped_control", p["actor_id"]) and e[3] > 0)
+    s2 = copy.copy(sc)
+    s2.cfg = copy.deepcopy(sc.cfg)
+    s2.cfg["live"]["ped_after_arrival"] = "stand"
+    g2 = FakeGrpc()
+    t = {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep2 = LiveRunner(s2, grpc=g2, sleep=lambda s: None, clock=clock).run(plan, duration_s=40.0)
+    assert all(p["despawned_t_s"] is None for p in rep2["pedestrians"])
+    assert not [e for e in g2.log if e[0] == "destroy"]
+
+
+def test_crosswalk_pedestrian_walks_past_the_crosswalk_end_before_stopping(sc):
+    """사용자 영상(카메라 4): 보행자가 횡단보도 위(끝 가장자리)에서 멈추고 사라졌다 → 끝점에서 3 m 더 걸어 횡단보도 밖에서 제거."""
+    import math
+
+    class _NoWalk(dict):
+        def __setitem__(self, k, v):
+            pass
+
+    class Blocked(FakeGrpc):
+        def __init__(self):
+            super().__init__()
+            self.walking = _NoWalk()
+    from kcity_intersection.morai_runner import LiveRunner
+    plan = sc.generate("compound", 2)
+    g, t = Blocked(), {"v": 0.0}
+
+    def clock():
+        t["v"] += 1.0
+        return t["v"]
+    rep = LiveRunner(sc, grpc=g, sleep=lambda s: None, clock=clock).run(plan, duration_s=40.0)
+    ext = sc.cfg["live"]["ped_exit_extension_m"]
+    by_id = {p["ped_id"]: p for p in plan.pedestrians}
+    checked = 0
+    for r in rep["pedestrians"]:
+        p = by_id[r["ped_id"]]
+        L = math.hypot(p["end"][0] - p["start"][0], p["end"][1] - p["start"][1])
+        walked = math.hypot(r["final_xy"][0] - p["start"][0], r["final_xy"][1] - p["start"][1])
+        want = L + ext.get(p["kind"], 0.0) - sc.cfg["live"]["ped_stop_margin_m"]
+        assert r["arrived"] and abs(walked - want) < 1.2 and r["despawn_confirmed"] is True
+        if p["kind"] == "crosswalk":
+            assert walked > L + 1.5                                                   # 계획 끝점(횡단보도 가장자리)을 넘어 걸었다
+            checked += 1
+        else:
+            assert walked > L                                                         # 무단횡단도 도로 가장자리를 넘어 걷는다
+    assert checked

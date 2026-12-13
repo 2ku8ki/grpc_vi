@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .camera_rig import CameraRig, annotate as annotate_cameras
 from .violation_labels import label_run
 
 MPS_TO_KPH = 3.6
@@ -55,6 +56,8 @@ class LiveRunner:
         self._sleep = sleep
         self._clock = clock
         self.log: list[str] = []
+        self.rig = CameraRig.from_config(sc.cfg)   # Ego 고정 + 센서셋이 있으면 카메라 가시성 라벨을 붙인다
+        self.world_started = False      # 이 인스턴스가 start_world 를 한 번이라도 성공했는가 (배치에서 재사용 판단)
 
     # ------------------------------------------------------------------ client
     def make_client(self):
@@ -144,6 +147,134 @@ class LiveRunner:
             ego["actual_xy"] = None
             self._say(f"Ego 위치 확인 실패: {exc!r}")
         g.reset_actors()  # 이 client_key 가 만든 이전 실행 잔여물만 제거
+        self.world_started = True
+
+    def _ego_actor_id(self):
+        try:
+            return str(self.grpc.get_ego().get_id())
+        except Exception:
+            return None
+
+    def _leftover(self, ego: dict) -> list:
+        """Ego 를 뺀 현재 차량/보행자 id. 이전 실행 잔여물 확인용."""
+        eid = self._ego_actor_id()
+        out = []
+        for aid, r in self._poll().items():
+            if aid == eid or (eid is None and math.hypot(r["x"] - ego["x"], r["y"] - ego["y"]) < 3.0):
+                continue
+            out.append(aid)
+        return sorted(out)
+
+    def _reuse(self, ego: dict):
+        """배치의 2번째 이후 에피소드: 월드를 다시 시작하지 않고(= Ego/카메라 유지) 초기 상태로만 되돌린다.
+
+        start_world 는 시뮬레이터를 재시작해 사용자가 단 카메라가 사라질 수 있으므로 쓰지 않는다. 순서:
+        내 client_key 액터 삭제 → 잔여물 확인(남으면 재삭제) → 재개 → Ego 위치 확인/복귀. 신호는 계획 적용 단계에서 다시 설정된다.
+        """
+        g, bc = self.grpc, (self.lc.get("batch") or {})
+        g.reset_actors()
+        left = self._leftover(ego)
+        for _ in range(int(bc.get("reset_retries", 2))):
+            if not left:
+                break
+            self._sleep(float(bc.get("settle_s", 1.0)))
+            g.reset_actors()
+            left = self._leftover(ego)
+        ego["leftover_after_reset"] = left            # 비어 있지 않으면 다른 client_key 가 만든 액터일 수 있다 (이 도구로는 못 지움)
+        if left:
+            self._say(f"초기화 후에도 액터가 남아 있음: {left}")
+        g.resume_world()
+        try:
+            ex, ey = g.get_ego_xy()
+            off = float(math.hypot(ex - ego["x"], ey - ego["y"]))
+            ego["actual_xy"], ego["actual_offset_m"] = [float(ex), float(ey)], off
+            if off > float(bc.get("ego_tol_m", 1.0)):
+                self._say(f"Ego 가 {off:.1f} m 이동해 있음 → 고정 위치로 복귀")
+                ego["set_transform_ok"] = bool(g.set_ego_transform(g.make_transform(ego["x"], ego["y"], ego["z"], ego["yaw_deg"])))
+        except Exception as exc:
+            ego["actual_xy"] = None
+            self._say(f"Ego 위치 확인 실패: {exc!r}")
+        ego["world_reused"] = True
+
+    def _gear_park(self):
+        try:
+            from proto.morai.actor.actor_enum_pb2 import GEAR_MODE_P
+        except ImportError:                       # proto 경로가 없는 환경(테스트). 값은 actor_enum.proto 의 GEAR_MODE_P = 1
+            GEAR_MODE_P = 1
+        return self.grpc.get_ego().set_vehicle_gear(GEAR_MODE_P)
+
+    def _hold_ego(self, ego: dict):
+        """Ego 정지 제어값 적용. AIMDrive 클라이언트의 기존 메서드만 쓴다(모두 원본에서 확인):
+          set_ego_control_mode_auto  - VEHICLE_CONTROL_AUTO_MODE 로 변경 후 실제 모드 확인
+          reset_ego_motion           - cruise 끄기 + control(steer 0, speed 0, brake 1.0, throttle 0) + set_velocity(0)
+          get_ego().set_vehicle_gear(GEAR_MODE_P)
+        각 단계의 성공 여부를 ego["hold"]["steps"] 에 기록하고, 실패해도 에피소드는 계속한다(실패는 리포트에서 확인)."""
+        hc = (self.lc["ego"].get("hold") or {})
+        h = ego["hold"] = {"enabled": bool(hc.get("enabled", False)), "steps": {}, "errors": []}
+        self._hold_state = {"next": 0.0, "corrections": 0, "refresh_ok": 0, "refresh_fail": 0, "max_drift_m": 0.0,
+                            "max_speed_kph": 0.0, "samples": 0, "ego_id": None}
+        if not h["enabled"]:
+            return
+        g = self.grpc
+
+        def step(name, fn):
+            try:
+                ok = bool(fn())
+            except Exception as exc:
+                ok = False
+                h["errors"].append(f"{name}: {exc!r}")
+            h["steps"][name] = ok
+
+        if str(hc.get("control_mode", "auto")) == "auto":
+            step("control_mode_auto", g.set_ego_control_mode_auto)
+        step("brake_and_zero_velocity", g.reset_ego_motion)
+        if str(hc.get("gear", "P")) == "P":
+            step("gear_P", self._gear_park)
+        self._hold_state["ego_id"] = self._ego_actor_id()
+        h["ego_actor_id"] = self._hold_state["ego_id"]
+        self._say(f"Ego 정지 제어: {h['steps']}" + (f" 오류={h['errors']}" if h["errors"] else ""))
+
+    def _hold_tick(self, ego: dict, rows: dict, t: float):
+        """poll 마다: Ego 위치/속도 감시, refresh_s 마다 정지 명령 재전송, drift_tol_m 초과 시 복귀."""
+        h = ego.get("hold") or {}
+        st = getattr(self, "_hold_state", None)
+        if not h.get("enabled") or st is None:
+            return
+        hc = self.lc["ego"]["hold"]
+        row = rows.get(st["ego_id"] or "")
+        drift = None
+        if row is not None:
+            drift = float(math.hypot(row["x"] - ego["x"], row["y"] - ego["y"]))
+            st["samples"] += 1
+            st["max_drift_m"] = max(st["max_drift_m"], drift)
+            st["max_speed_kph"] = max(st["max_speed_kph"], row["speed_kph"])
+        if t < st["next"]:
+            return
+        st["next"] = t + float(hc.get("refresh_s", 1.0))
+        try:
+            if drift is not None and drift > float(hc.get("drift_tol_m", 0.5)):
+                self._say(f"Ego 가 {drift:.2f} m 밀려남 → 복귀")
+                self.grpc.set_ego_transform(self.grpc.make_transform(ego["x"], ego["y"], ego["z"], ego["yaw_deg"]))
+                st["corrections"] += 1
+            ok = bool(self.grpc.stop_ego_control())
+        except Exception as exc:
+            ok = False
+            h["errors"].append(f"refresh: {exc!r}")
+        st["refresh_ok" if ok else "refresh_fail"] += 1
+
+    def _hold_summary(self, ego: dict) -> dict:
+        h, st = ego.get("hold") or {}, getattr(self, "_hold_state", None) or {}
+        if not h.get("enabled"):
+            return {"enabled": False}
+        tol = float(self.lc["ego"]["hold"].get("drift_tol_m", 0.5))
+        stol = float(self.lc["ego"]["hold"].get("speed_tol_kph", 0.5))
+        out = {"enabled": True, "steps": h["steps"], "errors": h["errors"][:5], "samples": st.get("samples", 0),
+               "max_drift_m": round(st.get("max_drift_m", 0.0), 3), "max_speed_kph": round(st.get("max_speed_kph", 0.0), 3),
+               "corrections": st.get("corrections", 0), "refresh_ok": st.get("refresh_ok", 0),
+               "refresh_fail": st.get("refresh_fail", 0)}
+        out["held"] = bool(all(h["steps"].values()) and not h["errors"] and out["samples"] > 0
+                           and out["max_drift_m"] <= tol and out["max_speed_kph"] <= stol)
+        return out
 
     def _apply_signals(self, plan: dict) -> list:
         out = []
@@ -234,10 +365,12 @@ class LiveRunner:
         pid = p["ped_id"]
         sx, sy, sz = p["start"]
         dx, dy = p["end"][0] - sx, p["end"][1] - sy
-        length = math.hypot(dx, dy)
+        plan_len = math.hypot(dx, dy)
+        ext = float((self.lc.get("ped_exit_extension_m") or {}).get(p["kind"], 0.0))
+        length = plan_len + ext                    # 실제로 걷는 길이 = 계획 길이 + 횡단보도 밖으로 나가는 연장
         kph = p["speed_mps"] * MPS_TO_KPH
         rec = {"ped_id": pid, "kind": p["kind"], "model": p["model"], "spawned": False, "actor_id": None,
-               "yaw_deg": math.degrees(math.atan2(dy, dx)), "_dir": (dx / length, dy / length), "_len": length,
+               "yaw_deg": math.degrees(math.atan2(dy, dx)), "_dir": (dx / plan_len, dy / plan_len), "_len": length, "exit_extension_m": ext,
                "_start": (sx, sy), "_z": sz, "_v_mps": float(p["speed_mps"]), "stopped_t_s": None,
                "walk_cmd_accepted": None, "locomotion": None}
         tf = self.grpc.make_transform(sx, sy, sz, rec["yaw_deg"])
@@ -289,13 +422,27 @@ class LiveRunner:
             if "_k_t0" not in rec:
                 rec["_k_t0"] = rec["t_spawned_s"]        # 전환 지연 때문에 계획 타이밍(횡단보도 도착 시각)이 밀리지 않도록 spawn 시각 기준
             s = min(rec["_len"], rec["_v_mps"] * (t - rec["_k_t0"]))
-            tf = self.grpc.make_transform(rec["_start"][0] + ux * s, rec["_start"][1] + uy * s, rec["_z"], rec["yaw_deg"])
+            tf = self.grpc.make_transform(rec["_start"][0] + ux * s, rec["_start"][1] + uy * s,
+                                          float(self.lc.get("ped_kinematic_z_m", 0.0)), rec["yaw_deg"])
             rec["kinematic_steps"] = rec.get("kinematic_steps", 0) + 1
             if not rec["_actor"].set_transform(tf):
                 rec["kinematic_set_transform_failures"] = rec.get("kinematic_set_transform_failures", 0) + 1
 
     def _stop_peds_at_end(self, prec: dict, rows: dict, t: float):
-        """종점(길이 - stop_margin) 에 도달한 보행자를 정지시킨다 (보행자는 move_dist 까지 계속 걷기 때문)."""
+        """종점(길이 - stop_margin) 에 도달한 보행자를 정지시킨다 (보행자는 move_dist 까지 계속 걷기 때문).
+        ped_after_arrival=despawn 이면 정지 후 ped_despawn_dwell_s 뒤 제거한다(종점에 서 있는 보행자가 '횡단 대기'로 오해되지 않게)."""
+        if str(self.lc.get("ped_after_arrival", "despawn")) == "despawn":
+            dwell = float(self.lc.get("ped_despawn_dwell_s", 1.0))
+            for rec in prec.values():
+                if rec.get("despawned_t_s") is not None:
+                    if rec.get("despawn_confirmed") is None and (rec.get("actor_id") or "") not in rows:
+                        rec["despawn_confirmed"] = True       # destroy() 는 반환값이 없어서, 이후 폴링에서 사라졌는지로 확인한다
+                elif rec.get("stopped_t_s") is not None and t - rec["stopped_t_s"] >= dwell:
+                    try:
+                        rec["_actor"].destroy()
+                    except Exception as exc:
+                        rec["despawn_error"] = repr(exc)
+                    rec["despawned_t_s"] = round(t, 2)
         for rec in prec.values():
             row = rows.get(rec.get("actor_id") or "")
             if not rec["spawned"] or rec["stopped_t_s"] is not None or row is None:
@@ -312,7 +459,7 @@ class LiveRunner:
         for st in list(getattr(resp, "states", [])):
             aid = str(st.actor_info.id.value).strip()
             loc, vel = st.transform.location, st.velocity
-            row = {"x": float(loc.x), "y": float(loc.y),
+            row = {"x": float(loc.x), "y": float(loc.y), "z": float(getattr(loc, "z", 0.0)),
                    "speed_kph": float(math.sqrt(vel.x ** 2 + vel.y ** 2 + vel.z ** 2))}
             try:
                 row["link"] = str(st.vehicle_state.current_link_info.id.value)
@@ -323,7 +470,8 @@ class LiveRunner:
         return rows
 
     # ------------------------------------------------------------------ run
-    def run(self, plan, duration_s: float | None = None, keep_actors: bool = False) -> dict:
+    def run(self, plan, duration_s: float | None = None, keep_actors: bool = False, reuse_world: bool = False) -> dict:
+        """reuse_world=True 이고 이 인스턴스가 이미 월드를 시작했으면 start_world 없이 초기화만 한다 (반복 실행용)."""
         plan = plan.to_dict() if hasattr(plan, "to_dict") else plan
         duration = float(duration_s if duration_s is not None else self.lc["duration_s"])
         poll_s = float(self.lc["poll_s"])
@@ -340,7 +488,11 @@ class LiveRunner:
         prec: dict = {}
         samples: dict = {}
         try:
-            self._start(ego)
+            if reuse_world and self.world_started:
+                self._reuse(ego)
+            else:
+                self._start(ego)
+            self._hold_ego(ego)
             report["signals"] = self._apply_signals(plan)
             for v in plan["vehicles"]:
                 vrec[v["vehicle_id"]] = self._spawn_vehicle(v)
@@ -361,6 +513,7 @@ class LiveRunner:
                     prec[p["ped_id"]] = rec
                 if t >= next_poll:        # 상태 조회/기록은 poll_s 주기, 보행자 이동 갱신은 더 촘촘한 step_s 주기
                     rows = self._poll()
+                    self._hold_tick(ego, rows, t)
                     for key, rec in list(vrec.items()) + list(krec.items()) + list(prec.items()):
                         row = rows.get(rec.get("actor_id") or "")
                         if row is not None:
@@ -399,6 +552,9 @@ class LiveRunner:
         pz = {"crosswalks": cws, "hull": self.sc.parking.hull, "zone": self.sc.cfg["parking"]["zone"],
               "min_stationary_s": float(rules["park_min_stationary_s"])}
         report["violations"] = label_run(plan, samples, vrec, prec, rules, link_end, cws, parking=pz)
+        report["ego_hold"] = self._hold_summary(ego)
+        if self.rig is not None:
+            report["cameras"] = annotate_cameras(report["violations"], plan, samples, self.rig)
         report["summary"] = self._summary(report)
         return report
 
@@ -453,7 +609,14 @@ class LiveRunner:
         length = float(math.hypot(end[0] - sx, end[1] - sy))
         first, final = (rows[0], rows[-1]) if rows else (None, None)
         moved = self._path_len(rows)
-        d_end = float(math.hypot(final["x"] - end[0], final["y"] - end[1])) if final else None
+        # 도착 = 계획 끝점 *이상* 진행했고(연장 구간 포함) 경로에서 옆으로 벗어나지 않음
+        ux, uy = ((end[0] - sx) / length, (end[1] - sy) / length) if length > 0 else (1.0, 0.0)
+        if final:
+            prog = (final["x"] - sx) * ux + (final["y"] - sy) * uy
+            lat = abs(-(final["x"] - sx) * uy + (final["y"] - sy) * ux)
+            d_end = float(math.hypot(max(0.0, length - prog), lat))
+        else:
+            d_end = None
         first_off = float(math.hypot(first["x"] - sx, first["y"] - sy)) if first else None
         # 도착 = 실제로 걸었고(계획 길이의 80%+), 종점 근처에 섰고, 시작이 시작점 근처였다 (순간이동을 도착으로 오인하지 않음)
         walked = moved >= 0.8 * length
@@ -467,6 +630,13 @@ class LiveRunner:
             "final_xy": [round(final["x"], 2), round(final["y"], 2)] if final else None,
             "final_dist_to_end_m": None if d_end is None else round(d_end, 2),
             "walked": bool(walked),
+            "despawned_t_s": rec.get("despawned_t_s"),
+            "despawn_confirmed": rec.get("despawn_confirmed"),
+            "z_first": None if not rows else round(rows[0].get("z", 0.0), 3),
+            "z_min": None if not rows else round(min(r.get("z", 0.0) for r in rows), 3),
+            "z_drop_m": None if not rows else round(rows[0].get("z", 0.0) - min(r.get("z", 0.0) for r in rows), 3),
+            "buried_suspect": bool(rows and rows[0].get("z", 0.0) - min(r.get("z", 0.0) for r in rows)
+                                   > float(self.lc.get("ped_buried_drop_m", 0.3))),
             "arrived": bool(final and walked and d_end <= float(self.lc["ped_arrive_tol_m"])
                             and not (first_off is not None and first_off > 3.0)),
             "trajectory": self._traj(rows),
@@ -487,12 +657,14 @@ class LiveRunner:
             "pedestrians_spawned": f"{sum(p['spawned'] for p in P)}/{len(P)}",
             "pedestrians_walked": f"{sum(p.get('walked', False) for p in P)}/{len(P)}",
             "pedestrians_arrived": f"{sum(p.get('arrived', False) for p in P)}/{len(P)}",
+            "pedestrians_buried_suspect": [p["ped_id"] for p in P if p.get("buried_suspect")],
             "pedestrians_teleported": [p["ped_id"] for p in P if p.get("teleported")],
             "signals_verified": f"{sum(bool(s.get('verified')) for s in S)}/{len(S)}",
             "collisions": {v["vehicle_id"]: v["collisions"] for v in V if v.get("collisions")},
             "observed_violations": _count_types(rep.get("violations", {}).get("events", [])),
             "planned_violations_reproduced": [f"{r['vehicle_id']}:{r['planned']}={'O' if r['reproduced'] else 'X'}"
                                               for r in rep.get("violations", {}).get("planned_vs_observed", [])],
+            "ego_hold": {k: rep.get("ego_hold", {}).get(k) for k in ("held", "max_drift_m", "max_speed_kph", "corrections")},
             "errors": rep["errors"], "cleanup_ok": rep.get("cleanup_ok"),
         }
 

@@ -1,0 +1,125 @@
+{
+  "episodes": [
+    {
+      "key": "illegal_parking_seed1",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 27.8
+    },
+    {
+      "key": "right_turn_violation_seed1",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 26.8
+    },
+    {
+      "key": "compound_seed1",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 27.5
+    },
+    {
+      "key": "illegal_parking_seed2",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 28.1
+    },
+    {
+      "key": "right_turn_violation_seed2",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 27.2
+    },
+    {
+      "key": "compound_seed2",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 26.5
+    }
+  ],
+  "status": {
+    "ok": 6
+  },
+  "by_scenario": {
+    "illegal_parking": {
+      "episodes": 2,
+      "observed_violations": {
+        "illegal_parking": 2
+      },
+      "planned": {
+        "illegal_parking": {
+          "planned": 2,
+          "reproduced": 2
+        }
+      },
+      "unplanned_events": {},
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0
+    },
+    "right_turn_violation": {
+      "episodes": 2,
+      "observed_violations": {
+        "right_turn_red_no_stop": 2,
+        "ped_yield_violation": 2
+      },
+      "planned": {
+        "right_turn_red_no_stop": {
+          "planned": 2,
+          "reproduced": 2
+        }
+      },
+      "unplanned_events": {
+        "ped_yield_violation": 2
+      },
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0
+    },
+    "compound": {
+      "episodes": 2,
+      "observed_violations": {
+        "speeding": 4,
+        "red_light": 3,
+        "ped_yield_violation": 3,
+        "right_turn_red_no_stop": 1
+      },
+      "planned": {
+        "run_red_light": {
+          "planned": 2,
+          "reproduced": 2
+        },
+        "no_yield_to_pedestrian": {
+          "planned": 2,
+          "reproduced": 1
+        },
+        "speeding": {
+          "planned": 2,
+          "reproduced": 2
+        },
+        "right_turn_red_no_stop": {
+          "planned": 1,
+          "reproduced": 1
+        }
+      },
+      "unplanned_events": {
+        "speeding": 2,
+        "red_light": 1,
+        "ped_yield_violation": 2
+      },
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0
+    }
+  },
+  "jobs": 6,
+  "completed": 6,
+  "elapsed_s": 163.9,
+  "out_dir": "C:\\Users\\alswo\\Desktop\\grpc_vi\\outputs\\batch_smoke",
+  "settings": {
+    "duration_s": null,
+    "retries": 1,
+    "restart_every": 0,
+    "resume": false
+  }
+}
