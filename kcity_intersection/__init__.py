@@ -9,7 +9,7 @@ import sys
 
 from scenario_generation import __version__  # noqa: F401
 
-_MODULES = ("aimdrive_bridge", "geometry", "intersection_map", "intersection_scenario", "morai_runner",
+_MODULES = ("aimdrive_bridge", "batch", "camera_rig", "geometry", "intersection_map", "intersection_scenario", "morai_runner",
             "parking_spawner", "pedestrian_spawner", "vehicle_spawner", "violation_labels",
             "visualize_intersection")
 

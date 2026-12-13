@@ -1,0 +1,112 @@
+{
+  "episodes": [
+    {
+      "key": "compound_seed1",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 29.0
+    },
+    {
+      "key": "right_turn_violation_seed1",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 26.9
+    },
+    {
+      "key": "compound_seed2",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 27.7
+    },
+    {
+      "key": "right_turn_violation_seed2",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 26.3
+    }
+  ],
+  "status": {
+    "ok": 4
+  },
+  "by_scenario": {
+    "compound": {
+      "episodes": 2,
+      "observed_violations": {
+        "speeding": 4,
+        "red_light": 2,
+        "ped_yield_violation": 3,
+        "right_turn_red_no_stop": 1
+      },
+      "planned": {
+        "run_red_light": {
+          "planned": 2,
+          "reproduced": 2
+        },
+        "no_yield_to_pedestrian": {
+          "planned": 2,
+          "reproduced": 1
+        },
+        "speeding": {
+          "planned": 2,
+          "reproduced": 2
+        },
+        "right_turn_red_no_stop": {
+          "planned": 1,
+          "reproduced": 1
+        }
+      },
+      "unplanned_events": {
+        "speeding": 2,
+        "ped_yield_violation": 2
+      },
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "events": 10,
+      "events_seen_by_primary": 10,
+      "events_y_ambiguous": 1,
+      "events_by_judgeable_camera": {
+        "4": 6,
+        "5": 3,
+        "3": 1
+      }
+    },
+    "right_turn_violation": {
+      "episodes": 2,
+      "observed_violations": {
+        "right_turn_red_no_stop": 2,
+        "ped_yield_violation": 2
+      },
+      "planned": {
+        "right_turn_red_no_stop": {
+          "planned": 2,
+          "reproduced": 2
+        }
+      },
+      "unplanned_events": {
+        "ped_yield_violation": 2
+      },
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "events": 4,
+      "events_seen_by_primary": 4,
+      "events_y_ambiguous": 2,
+      "events_by_judgeable_camera": {
+        "3": 1,
+        "2": 1,
+        "4": 2
+      }
+    }
+  },
+  "jobs": 4,
+  "completed": 4,
+  "elapsed_s": 109.9,
+  "out_dir": "C:\\Users\\alswo\\Desktop\\grpc_vi\\outputs\\batch_cam",
+  "settings": {
+    "duration_s": null,
+    "retries": 1,
+    "restart_every": 0,
+    "resume": false
+  }
+}

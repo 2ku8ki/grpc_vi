@@ -64,6 +64,7 @@ class CrosswalkInfo:
     ped_signal_verified: list     # 각 신호등이 횡단보도 양끝 6m 이내인지
     centroid: np.ndarray
     arm: str | None = None
+    phase_arm: str | None = None  # 보행자 신호등이 MGeo 동기화 그룹으로 묶인 *차량 접근로* — 그 접근로가 녹색일 때 이 횡단보도는 보행 가능
 
 
 @dataclass
@@ -459,6 +460,20 @@ class IntersectionMap:
         for a in self.arms.values():
             if a.crosswalk is None:
                 self.warnings.append(f"arm {a.name}: {cw_match}m 안에 매칭되는 횡단보도 없음")
+        # 보행자 신호 위상: 횡단보도의 보행자 신호등 -> synced_traffic_light_set 그룹 -> 그 그룹의 교차로 링크 진입 접근로.
+        # (K-City 실측: S 횡단보도는 W 그룹, E 횡단보도는 S 그룹 … = 횡단보도가 건너는 도로의 *직각* 접근로 그룹)
+        synced = {sid: g for g in self.data.extra["synced_traffic_light_set"] for sid in g.get("signal_id_list", [])}
+        jset = set(self.junction_links)
+        for cw in self.crosswalks.values():
+            arms = set()
+            for sid in cw.ped_signal_ids:
+                for lid in synced.get(sid, {}).get("link_id_list", []):
+                    if lid in jset and self.links[lid].from_node in self.entry_to_arm:
+                        arms.add(self.entry_to_arm[self.links[lid].from_node])
+            if len(arms) == 1:
+                cw.phase_arm = next(iter(arms))
+            elif cw.arm:
+                self.warnings.append(f"횡단보도 {cw.idx}: 보행자 신호등의 신호 그룹 접근로가 하나로 정해지지 않음 {sorted(arms)}")
 
     # ---- 4. drivable-area sanity
     def _mesh_validation(self):

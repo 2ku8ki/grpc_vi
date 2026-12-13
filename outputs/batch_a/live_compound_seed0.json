@@ -1,0 +1,321 @@
+{
+  "schema": "kcity_intersection_live_v1",
+  "plan_sha256": "0ecd8c93b6369eeb6d193b2b77204c335dfcacf21c8bc4d58b95e161b45b672e",
+  "scenario_type": "compound",
+  "seed": 0,
+  "map_name": "R_KR_PG_K-City",
+  "duration_s": 25.0,
+  "ego": {
+    "link_id": null,
+    "x": 37.196,
+    "y": 1142.174,
+    "z": -0.32,
+    "yaw_deg": 60.911,
+    "fixed": true,
+    "distance_from_junction_m": 64.7649330480326,
+    "min_dist_to_plan_actor_m": 28.492405594517667,
+    "camera_world_if_y_left": [
+      68.49530557484779,
+      1181.9779378772039,
+      25.68
+    ],
+    "camera_world_if_y_right": [
+      54.51345634889475,
+      1189.7566197850026,
+      25.68
+    ]
+  },
+  "signals": [],
+  "vehicles": [
+    {
+      "vehicle_id": "veh_00",
+      "spawned": false,
+      "planned_behavior": "no_yield_to_pedestrian",
+      "maneuver": "left",
+      "planned_route": [
+        "A219BS010383",
+        "A219BS010648",
+        "A219BS010390",
+        "A219BS010635",
+        "A219BS010402"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 28.0,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "straight_green",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    },
+    {
+      "vehicle_id": "veh_01",
+      "spawned": false,
+      "planned_behavior": "right_turn_red_no_stop",
+      "maneuver": "right",
+      "planned_route": [
+        "A219BS010381",
+        "A219BS010645",
+        "A219BS010392",
+        "A219BS010661",
+        "A219BS010393"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 28.0,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "red",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    },
+    {
+      "vehicle_id": "veh_02",
+      "spawned": false,
+      "planned_behavior": null,
+      "maneuver": "straight",
+      "planned_route": [
+        "A219BS010391",
+        "A219BS010653",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 24.5,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "straight_green",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    },
+    {
+      "vehicle_id": "veh_03",
+      "spawned": false,
+      "planned_behavior": "speeding",
+      "maneuver": "straight",
+      "planned_route": [
+        "A219BS010383",
+        "A219BS010647",
+        "A219BS010392",
+        "A219BS010661",
+        "A219BS010393"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 74.4,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "straight_green",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    },
+    {
+      "vehicle_id": "veh_04",
+      "spawned": false,
+      "planned_behavior": null,
+      "maneuver": "straight",
+      "planned_route": [
+        "A219BS010389",
+        "A219BS010650",
+        "A219BS010382",
+        "A219BS010671",
+        "A219BS010377"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 28.0,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "red",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    },
+    {
+      "vehicle_id": "veh_05",
+      "spawned": false,
+      "planned_behavior": "run_red_light",
+      "maneuver": "left",
+      "planned_route": [
+        "A219BS010381",
+        "A219BS010646",
+        "A219BS010384",
+        "A219BS010681",
+        "A219BS010386"
+      ],
+      "observed_links": [],
+      "samples": 0,
+      "moved_m": 0.0,
+      "max_speed_kph": 0.0,
+      "target_speed_kph": 37.4,
+      "final_xy": null,
+      "entered_junction": false,
+      "reached_exit": false,
+      "signal_at_entry": "red",
+      "entered_on_red": false,
+      "collisions": [],
+      "trajectory": []
+    }
+  ],
+  "pedestrians": [
+    {
+      "ped_id": "ped_00",
+      "spawned": false,
+      "samples": 0,
+      "moved_m": 0.0,
+      "planned_length_m": 9.2,
+      "planned_distance_m": 9.2,
+      "first_sample_offset_from_start_m": null,
+      "teleported": false,
+      "max_speed_kph": 0.0,
+      "planned_speed_kph": 5.83,
+      "final_xy": null,
+      "final_dist_to_end_m": null,
+      "walked": false,
+      "arrived": false,
+      "trajectory": []
+    },
+    {
+      "ped_id": "ped_01",
+      "spawned": false,
+      "samples": 0,
+      "moved_m": 0.0,
+      "planned_length_m": 10.27,
+      "planned_distance_m": 10.27,
+      "first_sample_offset_from_start_m": null,
+      "teleported": false,
+      "max_speed_kph": 0.0,
+      "planned_speed_kph": 3.64,
+      "final_xy": null,
+      "final_dist_to_end_m": null,
+      "walked": false,
+      "arrived": false,
+      "trajectory": []
+    },
+    {
+      "ped_id": "ped_02",
+      "spawned": false,
+      "samples": 0,
+      "moved_m": 0.0,
+      "planned_length_m": 12.6,
+      "planned_distance_m": 12.6,
+      "first_sample_offset_from_start_m": null,
+      "teleported": false,
+      "max_speed_kph": 0.0,
+      "planned_speed_kph": 5.94,
+      "final_xy": null,
+      "final_dist_to_end_m": null,
+      "walked": false,
+      "arrived": false,
+      "trajectory": []
+    },
+    {
+      "ped_id": "ped_03",
+      "spawned": false,
+      "samples": 0,
+      "moved_m": 0.0,
+      "planned_length_m": 10.33,
+      "planned_distance_m": 10.34,
+      "first_sample_offset_from_start_m": null,
+      "teleported": false,
+      "max_speed_kph": 0.0,
+      "planned_speed_kph": 4.54,
+      "final_xy": null,
+      "final_dist_to_end_m": null,
+      "walked": false,
+      "arrived": false,
+      "trajectory": []
+    }
+  ],
+  "errors": [
+    "LiveRunError('start_world 실패 (map=R_KR_PG_K-City): AttributeError(\"\\'NoneType\\' object has no attribute \\'status\\'\")')"
+  ],
+  "cleanup_ok": false,
+  "parked": [],
+  "violations": {
+    "rules": {
+      "speed_limit_kph": 30.0,
+      "speed_tolerance_kph": 0.0,
+      "yield_ped_on_crosswalk_margin_m": 1.0,
+      "yield_min_vehicle_kph": 5.0,
+      "yield_min_ped_kph": 0.5,
+      "right_turn_stop_kph": 1.0,
+      "park_min_stationary_s": 10.0
+    },
+    "events": [],
+    "planned_vs_observed": [
+      {
+        "vehicle_id": "veh_00",
+        "planned": "no_yield_to_pedestrian",
+        "reproduced": false
+      },
+      {
+        "vehicle_id": "veh_01",
+        "planned": "right_turn_red_no_stop",
+        "reproduced": false
+      },
+      {
+        "vehicle_id": "veh_03",
+        "planned": "speeding",
+        "reproduced": false
+      },
+      {
+        "vehicle_id": "veh_05",
+        "planned": "run_red_light",
+        "reproduced": false
+      }
+    ],
+    "unplanned_events": []
+  },
+  "summary": {
+    "vehicles_spawned": "0/6",
+    "vehicles_route_accepted": "0/6",
+    "vehicles_moved_>1m": "0/6",
+    "vehicles_entered_junction": "0/6",
+    "vehicles_reached_exit": "0/6",
+    "vehicles_entered_on_red": [],
+    "parked_spawned": "0/0",
+    "pedestrians_spawned": "0/4",
+    "pedestrians_walked": "0/4",
+    "pedestrians_arrived": "0/4",
+    "pedestrians_teleported": [],
+    "signals_verified": "0/0",
+    "collisions": {},
+    "observed_violations": {},
+    "planned_violations_reproduced": [
+      "veh_00:no_yield_to_pedestrian=X",
+      "veh_01:right_turn_red_no_stop=X",
+      "veh_03:speeding=X",
+      "veh_05:run_red_light=X"
+    ],
+    "errors": [
+      "LiveRunError('start_world 실패 (map=R_KR_PG_K-City): AttributeError(\"\\'NoneType\\' object has no attribute \\'status\\'\")')"
+    ],
+    "cleanup_ok": false
+  },
+  "batch": {
+    "attempt": 2,
+    "world_reused": false
+  }
+}
