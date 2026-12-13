@@ -1,0 +1,6 @@
+# YOLO 검출까지 쓸 때: pip install -r requirements-vision.txt
+-r requirements.txt
+ultralytics      # 학습된 YOLO26 가중치(.pt) 추론. YOLO26 을 지원하는 버전인지 설치 후 `yolo checks` 로 확인
+# GPU: RTX 50 시리즈(Blackwell)는 CUDA 12.8 이상으로 빌드된 PyTorch 가 필요하다. ultralytics 보다 먼저
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# 로 설치하고 python -c "import torch; print(torch.cuda.is_available())" 로 확인한다.

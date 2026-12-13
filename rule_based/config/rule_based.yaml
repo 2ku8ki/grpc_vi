@@ -1,0 +1,131 @@
+# CCTV 영상 기반 Rule-Based 교통위반 탐지 설정.
+# 상대 경로는 프로젝트 루트(grpc_vi) 기준. 확인되지 않은 값(보정 대응점, 가중치 경로)은 비워 둔다 — 임의 값을 넣지 않는다.
+
+source:
+  path: null                # --source 로 덮어쓴다: 동영상 파일 / 카메라 장치 번호(0) / 스트림 URL / morai[:포트]
+  fps_override: null        # 파일 FPS 메타데이터가 틀릴 때만 지정
+  time_offset_s: 0.0        # 프레임 시각 = 프레임번호/FPS + offset (신호 로그 시간축과 맞출 때)
+
+# MORAI 카메라 센서 UDP 수신 (--source morai 또는 morai:<포트>).
+# MORAI 에서 CCTV 카메라 센서 Network = UDP, destination IP = 이 PC(같은 PC 면 127.0.0.1), destination Port = port.
+morai_camera:
+  port: null                # MORAI 카메라 센서의 destinationPort (확인 후 입력)
+  bind: 127.0.0.1           # 다른 PC 의 MORAI 에서 받으면 0.0.0.0
+  aimdrive_root: null       # AIMDrive AIM2026 폴더 (UDP/Camera.py 수신기 재사용). null = 환경변수 AIMDRIVE_ROOT → intersection_config paths.aimdrive_root
+  fps: null                 # null = 처음 프레임들의 시뮬레이션 시각 간격으로 추정
+  first_frame_timeout_s: 5.0
+  idle_timeout_s: 5.0       # 이 시간 동안 새 영상이 없으면 종료 (시뮬레이션 정지)
+
+# MORAI 카메라 화면을 gRPC SaveSensorData 로 받기 (--source morai-grpc). UDP 설정 없이 동작, 약 16 fps (실측).
+morai_grpc:
+  host: 127.0.0.1
+  port: 7789
+  grpc_src: C:/Users/장원정/AIMDrive/MoraiDrive/data_collection/third_party/grpc_inha_univ/src   # 이 PC 의 MORAI gRPC SDK. 환경변수 MORAI_GRPC_SRC 가 있으면 그것이 우선
+  save_dir: C:/Users/Public/morai_rule_based   # MORAI 가 PNG 를 쓰는 임시 폴더 (한글 없는 경로). 읽은 뒤 지운다
+  camera_dir: CAMERA_1      # MORAI 가 만드는 센서 폴더 이름
+  keep_files: false
+
+detector:
+  weights: null             # 학습된 YOLO26 가중치(.pt). 예: models/yolo26s_kcity/best.pt (--weights 로 덮어씀). 아직 없음.
+  device: auto              # auto = CUDA 가 보이면 cuda:0, 아니면 cpu
+  half: auto                # auto = GPU 에서만 FP16
+  imgsz: 640
+  conf: 0.10                # 낮게 둔다: ByteTrack 2단계가 저신뢰 검출(가림/흐림)로 ID 를 이어 붙인다. 새 트랙 기준은 tracker.new_track_thresh
+  iou: 0.7
+  max_det: 300
+  # 모델 클래스(model.names 의 이름 또는 정수 ID) → 탐지 클래스. 학습 데이터의 클래스 이름에 맞춰 고친다.
+  # 모델에 없는 이름은 무시되고, 매핑되지 않은 모델 클래스는 검출에서 빠진다(실행 시 경고).
+  class_map:
+    vehicle: [vehicle, car, bus, truck]
+    pedestrian: [pedestrian, person]
+
+tracker:                    # ByteTrack (rule_based/tracking/tracker.py)
+  track_high_thresh: 0.5    # 1단계 연관 대상 검출 점수
+  track_low_thresh: 0.1     # 2단계(저신뢰) 연관 하한
+  new_track_thresh: 0.6     # 새 트랙 생성 최소 점수
+  match_thresh: 0.8         # 1단계 최대 비용 (1 - IoU×score)
+  second_match_thresh: 0.5
+  unconfirmed_match_thresh: 0.7
+  track_buffer_s: 1.0       # 이 시간 넘게 못 찾으면 트랙 제거 (ByteTrack track_buffer=30 @30fps 와 같음)
+  frame_rate: null          # null = 영상 FPS
+  fuse_score: true
+  class_aware: true         # 차량↔보행자 사이 연관 금지 (ID 공간은 공유)
+
+track_manager:
+  bbox_source: detection    # 기준점 계산에 쓸 박스: detection(이번 프레임 검출) | kalman(필터 값)
+  history_len: 900
+  speed_window_s: 0.6       # 이 구간 지면 좌표를 시간에 대해 최소제곱 → 속도/방향
+  speed_min_samples: 5
+  speed_min_span_s: 0.3
+  heading_min_speed_mps: 0.5   # 이보다 느리면 직전 방향 유지
+  heading_min_speed_px_s: 5.0
+  max_lost_s: 2.0           # 추적기와 별개로, 이 시간 넘게 안 보인 이력은 종료 처리
+
+# 영상(px) → MGeo ENU(m) 대응점. 실제 CCTV 화면에서 지면 위 특징점(정지선 끝, 횡단보도 모서리 등)을 찍고
+# 같은 점의 MGeo 좌표(outputs/intersection_report.json 의 stop_line/polygons 등)를 같은 순서로 넣는다.
+# 최소 4개(검증을 위해 6개 이상 권장). 비어 있으면 거리/속도 기반 규칙은 비활성화하고 검출·추적만 한다.
+calibration:
+  image_points: []          # [[u, v], ...]
+  world_points: []          # [[x, y], ...]
+  # 위 두 목록이 비어 있으면 이 파일을 쓴다 (python -m rule_based.calibration.pick_points 로 만든다).
+  # world 가 null 인 점은 제외된다.
+  points_file: rule_based/config/calibration_points.yaml
+  max_rmse_m: 0.5
+  max_point_error_m: 1.0
+
+map:
+  source: auto              # auto(MGeo 직접 → 안 되면 report) | mgeo | report
+  scenario_config: scenario_generation/config/intersection_config.yaml
+  report_path: outputs/intersection_report.json
+
+signal:
+  provider: none            # none | log | morai  — 시나리오 계획 신호는 쓰지 않는다
+  log_path: null            # provider=log: {"entries": [{"t", "traffic_light_id", "color"}]} (영상과 같은 시간축)
+  max_age_s: 1.0            # 이보다 오래된 관측은 '모름'
+  morai:
+    poll_interval_s: 0.2
+    record_path: outputs/rule_based/signal_log.json   # 실시간 조회 결과를 log 형식으로 저장 (재생용)
+    allow_with_file_source: false   # 파일 영상 + 실시간 신호는 시각이 맞지 않으므로 기본 거부
+
+stop_line:                  # 신호위반/우회전 위반 공용 정지선 통과 분석
+  front_offset_m: 2.0       # 설정 가정: 지면 기준점(bbox 하단 중앙) → 차량 앞부분 거리. 보정 후 실제 영상으로 조정
+  approach_length_m: 30.0
+  lateral_margin_m: 1.0
+  heading_tolerance_deg: 45.0
+  turn_threshold_deg: 45.0
+  straight_decision_m: 8.0
+  straight_tolerance_deg: 20.0
+  maneuver_timeout_s: 10.0
+
+rules:
+  red_light:
+    enabled: true
+    report_unresolved: false   # 통과 후 기동(직진/좌/우)을 못 정한 경우 보고 여부
+  speeding:
+    enabled: true
+    limit_kph: null            # null = intersection_config.yaml speed_zone.limit_kph
+    tolerance_kph: 0.0
+    min_duration_s: 1.0        # 이 시간 이상 연속 초과해야 위반 (좌표 잡음 순간값 방지)
+  jaywalking:
+    enabled: true
+    crosswalk_margin_m: 0.5
+    min_duration_s: 1.0
+    min_cross_distance_m: 2.0  # 차로 방향에 수직인 이동 거리
+    min_speed_mps: 0.3
+  right_turn:
+    enabled: true
+    stop_speed_kph: 3.0        # 이하면 '정지'로 본다 (영상 속도 잡음 고려)
+    stop_min_duration_s: 0.3
+    stop_check_distance_m: 10.0
+    min_approach_observed_s: 0.5
+
+output:
+  dir: outputs/rule_based   # 실행마다 <dir>/<영상 이름>/ 아래에 저장
+  tracking_video: true
+  show_window: false        # YOLO 검출·추적 결과 실시간 창 (--show, q/ESC 종료)
+  print_detections: false   # 프레임마다 검출 결과를 콘솔에 출력 (--print-detections)
+  raw_video: false          # 받은 원본 영상도 raw.mp4 로 저장 (--save-raw). 보정·재실행용
+  violation_video: true
+  codec: mp4v
+  trajectory_draw_len: 60
+  trajectory_json_len: 0    # tracks.jsonl 에 프레임마다 넣을 궤적 길이 (0 = 현재 위치만, 궤적은 이어 붙여 복원)

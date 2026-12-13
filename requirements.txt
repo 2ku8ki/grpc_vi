@@ -1,3 +1,7 @@
+# scenario_generation (계획/시각화/MORAI 실행) + rule_based 기본 기능(추적·보정·규칙·영상 입출력·테스트)
 numpy
 matplotlib
 pyyaml
+scipy            # ByteTrack 헝가리안 연관 (linear_sum_assignment)
+opencv-python    # 영상 입출력 / 결과 영상
+pytest

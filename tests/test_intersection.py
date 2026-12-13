@@ -6,11 +6,18 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kcity_intersection.intersection_scenario import IntersectionScenario, ScenarioType  # noqa: E402
+from scenario_generation.intersection_scenario import IntersectionScenario, ScenarioType  # noqa: E402
 
 
 @pytest.fixture(scope="module")
 def sc():
+    # AIMDrive/MGeo 는 설정 파일(paths.*)의 로컬 경로에 있어야 한다. 없는 PC 에서는 에러 대신 이유를 밝히고 건너뛴다.
+    import yaml
+    from scenario_generation.intersection_scenario import DEFAULT_CONFIG
+    paths = yaml.safe_load(DEFAULT_CONFIG.read_text(encoding="utf-8"))["paths"]
+    missing = [k for k in ("aimdrive_root", "mgeo_root") if not Path(paths[k]).exists()]
+    if missing:
+        pytest.skip(f"AIMDrive/MGeo 경로 없음 ({', '.join(f'{k}={paths[k]}' for k in missing)}) — intersection_config.yaml paths 수정 필요")
     return IntersectionScenario.from_config()
 
 
@@ -155,7 +162,7 @@ class FakeGrpc:
 
 
 def _run_fake(sc, plan, duration=30.0, **kw):
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     g = FakeGrpc(**kw)
     t = {"v": 0.0}
 
@@ -224,7 +231,7 @@ def test_live_teleported_pedestrian_is_not_reported_as_arrived(sc):
             a_ = self._new((x + 10 * math.cos(math.radians(yaw)), y + 10 * math.sin(math.radians(yaw)), z, yaw))
             return a_                                                                         # walking 등록 안 함 → 정지
 
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     plan = sc.generate("compound", 3)
     g, t = Teleporting(), {"v": 0.0}
 
@@ -256,7 +263,7 @@ def test_live_refuses_invalid_plan(sc):
 
 def test_ego_far_from_junction_and_npcs(sc):
     import math
-    from kcity_intersection.morai_runner import LiveRunner, first_waypoint_ahead
+    from scenario_generation.morai_runner import LiveRunner, first_waypoint_ahead
     plan = sc.generate("compound", 3).to_dict()
     ego = LiveRunner(sc, grpc=FakeGrpc()).pick_ego_pose(plan)
     assert ego["distance_from_junction_m"] >= 60.0
@@ -273,7 +280,7 @@ def test_ego_far_from_junction_and_npcs(sc):
 
 def test_ego_fixed_pose_is_used_verbatim_and_camera_recorded(sc):
     import math
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     plan = sc.generate("compound", 3).to_dict()
     r = LiveRunner(sc, grpc=FakeGrpc())
     fp = r.lc["ego"]["fixed_pose"]
@@ -295,7 +302,7 @@ def test_ego_fixed_pose_is_used_verbatim_and_camera_recorded(sc):
 
 
 def test_violation_labels_from_observed_trajectories():
-    from kcity_intersection.violation_labels import label_run
+    from scenario_generation.violation_labels import label_run
     def veh(i, arm, beh=None):
         return {"vehicle_id": i, "entry_arm": arm, "entry_link": f"E{i}", "junction_link": f"J{i}",
                 "exit_link": f"X{i}", "behavior": {"type": beh} if beh else None,
@@ -371,7 +378,7 @@ def test_ped_native_walk_is_kept_and_blocked_walk_falls_back_to_set_transform(sc
             super().__init__()
             self.walking = _NoWalk()
 
-    from kcity_intersection.morai_runner import LiveRunner
+    from scenario_generation.morai_runner import LiveRunner
     g, t = Blocked(), {"v": 0.0}
 
     def clock():
@@ -389,7 +396,7 @@ def test_ped_native_walk_is_kept_and_blocked_walk_falls_back_to_set_transform(sc
 
 
 def test_yield_label_needs_overlap_with_crosswalk_and_pedestrian_on_it():
-    from kcity_intersection.violation_labels import label_run
+    from scenario_generation.violation_labels import label_run
     v = {"vehicle_id": "a", "entry_arm": "S", "entry_link": "E", "junction_link": "J", "exit_link": "X",
          "behavior": {"type": "no_yield_to_pedestrian"}, "size_lwh_m": [4.0, 1.8, 1.5], "center_offset_fl_m": [0.0, 0.0]}
     plan = {"vehicles": [v], "signals": [{"arm": "S", "color_name": "straight_green"}]}
@@ -413,7 +420,7 @@ def test_yield_label_needs_overlap_with_crosswalk_and_pedestrian_on_it():
 
 def test_conflict_pedestrian_is_timed_to_cross_the_vehicle_route(sc):
     import numpy as np
-    from kcity_intersection.pedestrian_spawner import route_polyline
+    from scenario_generation.pedestrian_spawner import route_polyline
     n = 0
     for seed in range(15):
         plan = sc.generate("pedestrian_yield_violation", seed)
@@ -440,7 +447,7 @@ def test_conflict_pedestrian_is_timed_to_cross_the_vehicle_route(sc):
 
 
 def test_right_turn_on_red_is_violation_only_without_a_full_stop():
-    from kcity_intersection.violation_labels import label_run
+    from scenario_generation.violation_labels import label_run
     def veh(i, man):
         return {"vehicle_id": i, "entry_arm": "N", "entry_link": f"E{i}", "junction_link": f"J{i}", "exit_link": f"X{i}",
                 "behavior": None, "maneuver": man, "size_lwh_m": [4.0, 1.8, 1.5], "center_offset_fl_m": [0.0, 0.0]}
@@ -458,9 +465,9 @@ def test_right_turn_on_red_is_violation_only_without_a_full_stop():
 
 
 def test_parked_vehicles_plan_is_valid_and_zone_classification_matches(sc):
-    from kcity_intersection.parking_spawner import zone_info
+    from scenario_generation.parking_spawner import zone_info
     import numpy as np
-    from kcity_intersection import geometry as geo
+    from scenario_generation import geometry as geo
     n = {"illegal": 0, "legal": 0}
     for seed in range(12):
         plan = sc.generate("illegal_parking", seed)
@@ -477,7 +484,7 @@ def test_parked_vehicles_plan_is_valid_and_zone_classification_matches(sc):
 
 
 def test_illegal_parking_label_needs_restricted_zone_and_long_stop(sc):
-    from kcity_intersection.violation_labels import label_run
+    from scenario_generation.violation_labels import label_run
     import numpy as np
     zone = {"crosswalk_margin_m": 0.0, "junction_edge_m": 5.0}
     hull = np.array([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]])
