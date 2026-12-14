@@ -190,8 +190,8 @@ def test_live_commands_units_and_order(sc):
     L = g.log
     assert L[0][0] == "connect" and ("reset_actors",) in L and L[-1] == ("reset_actors",)   # 시작/끝 정리
     assert not rep["errors"] and rep["summary"]["vehicles_spawned"] == f"{len(plan.vehicles)}/{len(plan.vehicles)}"
-    for s in plan.signals:                                                                   # 계획 신호 그대로 적용
-        assert ("signal", s["traffic_light_id"], s["color"], True) in L
+    for s in plan.signals:                                                                   # 계획 신호 그대로, 영구 설정으로 적용
+        assert ("signal", s["traffic_light_id"], s["color"], False) in L                    # (impulse 면 MORAI 신호 주기가 덮어씀)
     first_release = next(k for k, e in enumerate(L) if e[0] == "set_pause" and e[2] is False)
     last_spawn = max(k for k, e in enumerate(L) if e[0] == "spawn_vehicle")
     assert last_spawn < first_release            # 경쟁 상태 방지: 모든 차량을 만든 뒤에야 첫 차량이 출발한다 (seed 7 실측 버그)

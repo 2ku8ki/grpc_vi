@@ -200,6 +200,34 @@ def _pos_at(tr: np.ndarray, t: float):
     return np.array([np.interp(t, tr[:, 0], tr[:, 1]), np.interp(t, tr[:, 0], tr[:, 2])])
 
 
+# 차량 기준점(trajectory x,y)은 뒤쪽(후륜축 부근)이고 rule_based 위치는 bbox 하단 = 앞범퍼 쪽이다 (카메라가 다가오는
+# 차량 정면을 내려다봄). 점-점 거리면 차체 길이만큼(~3.8 m) 항상 벌어져 같은 차량도 gate 를 넘는다 → 차체 중심선
+# (기준점 -1.2 m ~ +3.9 m, 2020_Kia_K5 등 AIMDrive 실측 길이 4.7~5.0 m, 중심 오프셋 +1.33 m) 까지의 거리로 본다.
+VEHICLE_BODY_M = (-1.2, 3.9)
+
+
+def _dist_to_actor(tr: np.ndarray, t: float, pos, vehicle: bool):
+    gp = _pos_at(tr, t)
+    if gp is None or pos is None:
+        return None
+    q = np.asarray(pos[:2], float)
+    if not vehicle:
+        return float(np.linalg.norm(gp - q))
+    a, b = _pos_at(tr, t - 0.5), _pos_at(tr, t + 0.5)
+    h = None if a is None or b is None else b - a
+    if h is None or np.linalg.norm(h) < 0.3:                       # 정지/짧은 구간: 이동 방향을 가장 가까운 이동 구간에서
+        d = np.diff(tr[:, 1:3], axis=0)
+        mv = np.linalg.norm(d, axis=1) > 0.2
+        if mv.any():
+            j = np.flatnonzero(mv)[np.argmin(np.abs(tr[1:, 0][mv] - t))]
+            h = d[j]
+    if h is None or np.linalg.norm(h) < 1e-6:
+        return float(np.linalg.norm(gp - q))
+    h = h / np.linalg.norm(h)
+    s = float(np.clip((q - gp) @ h, *VEHICLE_BODY_M))
+    return float(np.linalg.norm(gp + s * h - q))
+
+
 def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
     o = {**DEFAULTS, **(opts or {})}
     gt = json.loads((ep / "gt.json").read_text(encoding="utf-8"))
@@ -236,12 +264,9 @@ def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
             dt = e["t_gt"] - float(g["t_s"])
             if not (-o["window_pre_s"] <= dt <= o["window_post_s"]):
                 continue
-            d = None
-            gp = _pos_at(trajs.get(actor), e["t_gt"])
-            if gp is not None and e["pos"] is not None:
-                d = float(np.linalg.norm(gp - np.asarray(e["pos"][:2], float)))
-                if d > gate:
-                    continue
+            d = _dist_to_actor(trajs.get(actor), e["t_gt"], e["pos"], not str(actor).startswith("ped"))
+            if d is not None and d > gate:
+                continue
             e["matched"] = i
             if best is None or abs(dt) < abs(best[1]):
                 best = (e, dt, d)
@@ -255,9 +280,8 @@ def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
     for e in fps:                                 # 잘못 잡은 판정에 가장 가까운 정답 대상(참고용)
         best = None
         for aid, tr in trajs.items():
-            gp = _pos_at(tr, e["t_gt"])
-            if gp is not None and e["pos"] is not None:
-                d = float(np.linalg.norm(gp - np.asarray(e["pos"][:2], float)))
+            d = _dist_to_actor(tr, e["t_gt"], e["pos"], not str(aid).startswith("ped"))
+            if d is not None:
                 if best is None or d < best[1]:
                     best = (aid, d)
         e["nearest_actor"] = None if best is None else {"id": best[0], "dist_m": round(best[1], 2)}

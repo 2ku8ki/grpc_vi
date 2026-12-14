@@ -250,7 +250,10 @@ live:
   ped_buried_drop_m: 0.3          # 보행자 z 가 첫 샘플보다 이만큼 내려가면 묻힘 의심으로 리포트에 표시
   ped_buried_drop_waiting_m: 0.45   # 대기 보행자: 인도->차도 연석 단차(실측 0.2~0.3 m)가 낙차에 섞이므로 매몰(0.5 m) 직전으로 올림
   ped_step_s: 0.05                # kinematic 이동 갱신 주기 (set_transform RPC)
-  signal_impulse: true            # true=일시 설정, false=영구 (proto TrafficLightStateParam.is_impulse)
+  # true=일시 설정, false=영구 (proto TrafficLightStateParam.is_impulse).
+  # true 면 MORAI 신호 주기가 곧 다시 돌아 계획 신호와 실제 신호가 어긋난다 (2026-12-14 jaywalking_seed56591 녹화:
+  # 설정 ~3.7 s 뒤 t=0.86 s 에 N/S 녹색·E/W 적색으로 반전) → 계획 신호 기준 정답(신호위반 라벨)이 틀렸다.
+  signal_impulse: false
   signal_verify_timeout_s: 2.0    # 설정은 다음 프레임에 반영 → 즉시 readback 은 이전 값일 수 있어 이 시간까지 폴링
   violations:                     # 관측 기반 위반 판정 규칙 (violation_labels.DEFAULTS 와 같은 키)
     # 제한속도는 top-level speed_zone.limit_kph 를 쓴다 (계획 생성과 판정이 같은 값을 보도록).
