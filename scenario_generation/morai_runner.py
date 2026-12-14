@@ -617,6 +617,8 @@ class LiveRunner:
             for rec in vrec.values():          # 전 차량 동시 출발 (t0 = 출발 시각)
                 self._release_vehicle(rec)
             t0 = self._clock()
+            # 이벤트 t_s(= t0 기준 상대 시각)를 다른 프로세스 기록(카메라 녹화 등)과 맞추기 위한 PC 시각
+            report["t0_wall_s"] = time.time()
             pending = sorted(plan["pedestrians"], key=lambda p: p["start_delay_s"])
             step_s = min(float(self.lc.get("ped_step_s", 0.05)), poll_s)
             retry_s, retry_gap_s = float(self.lc.get("ped_spawn_retry_s", 3.0)), float(self.lc.get("ped_spawn_retry_gap_s", 0.3))

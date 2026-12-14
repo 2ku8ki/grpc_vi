@@ -7,6 +7,7 @@
   python -m rule_based.main --source morai-grpc --weights yolo26s.pt --print-detections --no-video   # MORAI 카메라(gRPC) + 사전학습 YOLO
   python -m rule_based.main --source morai:9095 --save-raw                                             # MORAI 카메라 센서(UDP) 실시간 입력
   python -m rule_based.main --source morai:9095 --snapshot outputs/rule_based/calib_frame.png         # 보정용 화면 1장 저장
+  python -m rule_based.main --source rec:outputs/eval/ep1/rec:4 --signal-log outputs/eval/ep1/rec/signals.json  # 녹화 재생
 """
 from __future__ import annotations
 
@@ -42,6 +43,10 @@ def build_parser():
 def open_source(src, cfg: dict, a):
     """--source 문자열 → FrameSource. 'morai' / 'morai:<포트>' 는 MORAI 카메라 센서 UDP."""
     s = str(src)
+    if s.startswith("rec:"):                       # rec:<녹화 폴더>:<카메라 번호> (evaluation.morai_cam_recorder 녹화)
+        from .sources.recorded_source import RecordedFrameSource
+        path, _, cam = s[4:].rpartition(":")
+        return RecordedFrameSource(path, int(cam), max_frames=a.max_frames)
     if s == "morai-grpc":
         from .sources.morai_grpc_snapshot_source import MoraiSnapshotSource, resolve_grpc_src
         g = dict(cfg.get("morai_grpc") or {})

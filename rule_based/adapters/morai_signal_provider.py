@@ -157,6 +157,12 @@ class MoraiSignalProvider(_HistoryProvider):
         client = MoraiGrpcClient({"grpc": dict(lc["grpc"]), "paths": {"grpc_src": lc["grpc_src"]},
                                   "morai": {"map_name": lc["map_name"], "ego_vehicle_model": lc["ego_vehicle_model"]}})
         client.connect()
+        if client.world is None:
+            # connect() 만으로는 world 가 없어 get_traffic_light_state_by_id 가 매번 'NoneType' 오류를 출력하고 None 을
+            # 돌려준다(예외가 아니라 n_errors 에도 안 잡힘). start_world 는 시뮬레이션을 다시 시작하므로 쓰지 않고,
+            # 조회만 하는 world 를 직접 만든다 (map_name=None → MGeo 를 서버에서 받지 않음).
+            from simulation_world import SimulationWorld
+            client.world = SimulationWorld(client.client._sim_adapter, client.client._client_key)
         return cls(client, arm_signals, bits=scenario_cfg.get("signal_colors"), **kw)
 
     def poll(self, t: float):
@@ -174,6 +180,8 @@ class MoraiSignalProvider(_HistoryProvider):
                     continue
                 if st is not None and st.get("color") is not None:
                     self.add(tl, t, int(st["color"]))
+                else:                        # AIMDrive 클라이언트는 실패를 예외 대신 None 으로 돌려준다
+                    self.n_errors += 1
 
     def close(self):
         if self.record_path:
