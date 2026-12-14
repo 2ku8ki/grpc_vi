@@ -224,6 +224,62 @@ class IntersectionScenario:
                 break
         return self._a(v, "s_m") - total
 
+    def _push_back(self, v, min_d: float, vehicles: list, free: list, notes: list) -> bool:
+        """차량 v 를 같은 경로(진입·교차로·진출 링크) 그대로 정지선에서 min_d m 이상 떨어진 위치로 옮긴다.
+        새 위치보다 앞(또는 겹치는) 같은 차로 차량은 계획에서 뺀다. 다른 차량/주행가능영역 검사는 spawn 과 같다."""
+        d0 = self.stop_line_distance_m(v)
+        if d0 >= min_d:
+            return True
+        size, off = v.size_lwh_m, v.center_offset_fl_m
+        front, rear = size[0] / 2 + off[0], size[0] / 2 - off[0]
+        sc = self.cfg["spawn"]
+        gap = float(sc["min_bumper_gap_m"]) / 2
+        reserved = self.vehicles.reserved_boxes()
+        best = None
+        for link_id, chain in sorted(self.imap.spawn_chain.items()):
+            if not chain or chain[-1] != v.entry_link:
+                continue
+            route = next((r for r in self.imap.routes_for(link_id)
+                          if r.junction_link == v.junction_link and r.exit_link == v.exit_link), None)
+            if route is None:
+                continue
+            total = sum(self.imap.links[l].length for l in chain)
+            s_hi = min(total - front - min_d, self.imap.links[link_id].length - float(sc["stop_line_margin_m"]) - front)
+            s_lo = float(sc["start_margin_m"]) + rear
+            s = max(s_hi, s_lo)                  # min_d 를 못 채우는 짧은 차로(남측 진입 20 m)는 가장 뒤에서부터
+            while s >= s_lo:
+                lane_x = s - total
+                drop = [o for o in vehicles if o is not v and o.entry_link == v.entry_link
+                        and self._lane_x(o) > lane_x - (size[0] + float(sc["min_bumper_gap_m"]))]
+                keep = [self.vehicles.corners(o.x, o.y, o.yaw_deg, o.size_lwh_m, o.center_offset_fl_m, gap)
+                        for o in vehicles if o is not v and o not in drop]
+                ok, _, pose, c = self.vehicles.check(link_id, s, size, off, keep, reserved)
+                if ok:
+                    d = total - s - front
+                    # min_d 이상인 자리 중 가장 가까운 곳, 그런 자리가 없으면 가장 먼 곳
+                    if best is None or (d >= min_d and (best[0] < min_d or d < best[0])) or (best[0] < min_d and d > best[0]):
+                        best = (d, link_id, s, pose, c, route, drop)
+                    break
+                s -= 0.5
+        if best is not None and best[0] <= d0 + 0.5:
+            best = None
+        if best is None:
+            notes.append(f"{v.vehicle_id}: 정지선에서 {min_d:.0f} m 이상 떨어진 자리를 못 찾음 — {d0:.1f} m 에서 출발")
+            return False
+        d, link_id, s, (x, y, z, yaw), c, route, drop = best
+        for o in drop:
+            vehicles.remove(o)
+            if o in free:
+                free.remove(o)
+        v.spawn_link, v.s_m = link_id, round(s, 3)
+        v.x, v.y, v.z, v.yaw_deg = round(x, 3), round(y, 3), round(z, 3), round(yaw, 3)
+        v.route_links, v.route_length_m = list(route.links), round(route.length_m, 2)
+        v.footprint = np.round(c, 3).tolist()
+        notes.append(f"{v.vehicle_id}: 카메라가 접근을 보도록 정지선 {d0:.1f} m → {d:.1f} m 로 물림"
+                     + ("" if d >= min_d else f" (목표 {min_d:.0f} m 는 차로가 짧아 불가)")
+                     + (f" (앞을 막는 같은 차로 차량 {', '.join(o.vehicle_id for o in drop)} 제외)" if drop else ""))
+        return True
+
     def _lanes(self, vehicles) -> dict:
         """진입 링크(= 같은 차로, 상류 링크 포함) 별로 정지선에 가까운(앞) 차량부터 정렬."""
         lanes: dict = {}
@@ -432,6 +488,19 @@ class IntersectionScenario:
                 free.remove(v)
             return got
 
+        min_d = {"right_turn_red_no_stop": 15.0, "speeding": 20.0}
+        min_d.update(self.cfg.get("violator_min_stop_line_dist_m") or {})
+
+        def take_far(pred, k, kind):
+            """take 와 같되, 고른 차량을 정지선에서 min_d[kind] m 이상 떨어진 곳으로 물린다(_push_back).
+            카메라가 정지선 앞 접근(일시정지 여부)과 과속 구간을 볼 수 있게 한다 — 정지선 1~6 m 앞에서 출발한
+            위반 차량은 0.3 s 만에 정지선을 넘어, 녹화로는 일시정지 여부·속도를 판단할 수 없었다 (obs38).
+            같은 차로의 맨 앞 차량만 후보라서 '먼 후보'는 거의 없다 → 위치를 옮기고 앞을 막는 같은 차로 차량은 뺀다."""
+            got = take(pred, k)
+            for v in got:
+                self._push_back(v, min_d.get(kind, 0.0), vehicles, free, notes)
+            return got
+
         st = self._stoppability_cfg()
         lead_of = {l: lst[0].vehicle_id for l, lst in self._lanes(vehicles).items()}
         is_lead = lambda v: lead_of.get(v.entry_link) == v.vehicle_id          # noqa: E731  같은 차로 맨 앞 차량만 고속 위반 후보 (앞차를 들이받지 않게)
@@ -455,13 +524,13 @@ class IntersectionScenario:
                                   "traffic_light_ids": [s["id"] for s in self.imap.arms[v.entry_arm].car_signals]}
             elif kind == "right_turn_red_no_stop":
                 # MORAI NPC 는 적색에서도 서지 않고 우회전한다(실측) → 적색 접근로 우회전 차량이 곧 '일시정지 없는 적색 우회전' 위반이 된다.
-                got = take(lambda v: v.entry_arm not in green_arms and v.maneuver == "right" and is_lead(v), k)
+                got = take_far(lambda v: v.entry_arm not in green_arms and v.maneuver == "right" and is_lead(v), k, kind)
                 for v in got:
                     v.behavior = {"type": "right_turn_red_no_stop", "arm": v.entry_arm,
                                   "dist_to_stop_line_m": round(self.stop_line_distance_m(v), 2)}
             elif kind == "speeding":
                 # 적색 접근로에서 과속 차량은 의도치 않게 신호도 위반하므로 녹색 접근로 차량만 고른다.
-                got = take(lambda v: v.entry_arm in green_arms and v.maneuver == "straight" and is_lead(v), k)   # 고속 회전 금지(차로 이탈)
+                got = take_far(lambda v: v.entry_arm in green_arms and v.maneuver == "straight" and is_lead(v), k, kind)   # 고속 회전 금지(차로 이탈)
                 for v in got:
                     v.target_speed_kph = round(rng.uniform(*p["speed_kph"]), 1)
                     v.behavior = {"type": "speeding", "speed_kph": v.target_speed_kph}

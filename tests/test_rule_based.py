@@ -332,7 +332,7 @@ def test_speeding_requires_sustained_excess_and_is_recorded_once():
     simulate(pipe, [{"cls": "vehicle", "path": straight([0, 22], 90, 15.0)}], 2.5)     # 54 km/h, 진출 차로
     assert _types(pipe) == ["speeding"]
     ev = pipe.events[0]
-    assert ev["speed_kph"] > 30 and ev["evidence"]["sustained_s"] >= 1.0
+    assert ev["speed_kph"] > 30 and ev["evidence"]["sustained_s"] >= pipe.cfg["rules"]["speeding"]["min_duration_s"]
     assert ev["evidence"]["peak_speed_kph"] == pytest.approx(54.0, abs=1.0)
 
 

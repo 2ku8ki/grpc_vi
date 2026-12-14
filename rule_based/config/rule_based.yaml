@@ -114,7 +114,8 @@ rules:
     enabled: true
     limit_kph: null            # null = intersection_config.yaml speed_zone.limit_kph
     tolerance_kph: 0.0
-    min_duration_s: 1.0        # 이 시간 이상 연속 초과해야 위반 (좌표 잡음 순간값 방지)
+    min_duration_s: 0.3        # 이 시간(시뮬레이션 s) 이상 연속 초과해야 위반 (좌표 잡음 순간값 방지). 1.0 이면 카메라에 0.4~0.8 s 보이는
+                               # 과속 차량을 모두 놓쳤다 (obs38; 정답 라벨은 한 샘플이라도 초과면 위반). 속도 자체가 1 s 창 LSQ 라 순간 잡음은 이미 걸러진다
   jaywalking:
     enabled: true
     crosswalk_margin_m: 0.5

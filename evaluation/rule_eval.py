@@ -157,8 +157,40 @@ def _detector(cfg: dict):
     return _DETECTOR
 
 
-def replay(ep: Path, cams: list[int], rule_cfg: str | None = None, video: bool = False) -> dict:
-    """녹화의 카메라마다 rule_based 를 돌린다. 반환: {cam: summary}"""
+def sim_time_scale(gt: dict, min_kph: float = 10.0) -> float | None:
+    """시뮬레이션 1 s 당 PC 시각(s) 의 역수 = (PC 시각으로 잰 이동 속도) / (MORAI 가 보고한 속도) 의 중앙값.
+
+    MORAI 는 부하가 크면(카메라 4 대 렌더링) 실시간보다 느리게 돈다 (이 PC: 0.53~0.59). 정답 라벨의 속도·시간은
+    시뮬레이션 기준이므로 카메라 녹화의 PC 시각을 이 값으로 늘려야 속도가 맞는다. 차량 궤적 텔레메트리로 잰
+    *시계* 보정값이고 (어느 차량이 위반했는지 같은 정답 정보는 쓰지 않는다), 근거가 부족하면 None."""
+    r = []
+    for v in gt.get("vehicles", []):
+        tr = np.array([row[:4] for row in v.get("trajectory") or []], float)
+        if len(tr) < 3:
+            continue
+        d = np.linalg.norm(np.diff(tr[:, 1:3], axis=0), axis=1)
+        dt = np.diff(tr[:, 0])
+        sp = (tr[1:, 3] + tr[:-1, 3]) / 2
+        m = (dt > 0.2) & (sp > min_kph)
+        r.extend((d[m] / dt[m] * 3.6 / sp[m]).tolist())
+    if len(r) < 10:
+        return None
+    s = float(np.median(r))
+    return s if 0.05 < s < 1.5 else None
+
+
+def _clock(ep: Path) -> dict:
+    p = ep / "rb" / "clock.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"time_scale": 1.0, "start_t_rec": None}
+
+
+def replay(ep: Path, cams: list[int], rule_cfg: str | None = None, video: bool = False,
+           wall_clock: bool = False) -> dict:
+    """녹화의 카메라마다 rule_based 를 돌린다. 반환: {cam: summary}
+
+    wall_clock=False(기본): 시나리오 시작(정답 t=0) 전 프레임은 건너뛰고(스폰 자리에 멈춰 있던 차량을 '정지'로
+    보지 않게), 녹화 시각을 시뮬레이션 시각으로 늘린다(sim_time_scale). 신호 로그도 같은 배율로 바꾼다.
+    rb/clock.json 에 쓴 값으로 채점 때 정답 시각으로 되돌린다."""
     from rule_based.pipeline import build_pipeline, load_config, run
     from rule_based.sources.recorded_source import RecordedFrameSource
     import contextlib
@@ -166,15 +198,34 @@ def replay(ep: Path, cams: list[int], rule_cfg: str | None = None, video: bool =
     base = load_config(rule_cfg)
     rec = ep / "rec"
     out = {}
+    clock = {"time_scale": 1.0, "start_t_rec": None, "source": "wall_clock"}
+    if not wall_clock and (ep / "gt.json").exists():
+        gt = json.loads((ep / "gt.json").read_text(encoding="utf-8"))
+        meta = json.loads((rec / "meta.json").read_text(encoding="utf-8"))
+        if gt.get("t0_wall_s") is not None:
+            clock["start_t_rec"] = round(max(0.0, float(gt["t0_wall_s"]) - float(meta["t0_wall_s"])), 4)
+        s = sim_time_scale(gt)
+        if s is not None:
+            clock.update(time_scale=round(s, 4), source="vehicle telemetry (median PC-clock speed / reported speed)")
+    (ep / "rb").mkdir(parents=True, exist_ok=True)
+    (ep / "rb" / "clock.json").write_text(json.dumps(clock, indent=1), encoding="utf-8")
+    sig_path = rec / "signals.json"
+    if clock["time_scale"] != 1.0:
+        sig = json.loads(sig_path.read_text(encoding="utf-8"))
+        for row in sig.get("entries", []):
+            row["t"] = round(float(row["t"]) * clock["time_scale"], 4)
+        sig["time_base"] = f"frames.jsonl t × {clock['time_scale']} (simulation seconds)"
+        sig_path = ep / "rb" / "signals_sim.json"
+        sig_path.write_text(json.dumps(sig, indent=1), encoding="utf-8")
     for k in cams:
         first = rec / f"cam{k}" / "000000.jpg"
         calib = make_calibration(k, ep / "calib", first if first.exists() else None)
         cfg = copy.deepcopy(base)
         cfg["calibration"].update(image_points=[], world_points=[], points_file=str(calib))
-        cfg["signal"].update(provider="log", log_path=str(rec / "signals.json"))
+        cfg["signal"].update(provider="log", log_path=str(sig_path))
         cfg["output"].update(tracking_video=video, violation_video=video, raw_video=False,
                              show_window=False, print_detections=False)
-        src = RecordedFrameSource(rec, k)
+        src = RecordedFrameSource(rec, k, start_t=clock["start_t_rec"], time_scale=clock["time_scale"])
         pipe = build_pipeline(cfg, _detector(cfg), src.fps, source_is_live=False)
         with contextlib.redirect_stdout(io.StringIO()):          # 프레임 진행 출력은 숨긴다
             out[k] = run(pipe, src, ep / "rb" / f"cam{k}", run_meta={"camera": k, "recording": str(rec)},
@@ -235,6 +286,8 @@ def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
     if gt.get("t0_wall_s") is None:
         raise ValueError(f"{ep}/gt.json 에 t0_wall_s 가 없다 — 시각을 맞출 수 없다 (morai_runner 수정 전 기록)")
     offset = float(meta["t0_wall_s"]) - float(gt["t0_wall_s"])        # 녹화 t + offset = 정답 t
+    clock = _clock(ep)
+    scale = float(clock.get("time_scale") or 1.0)                     # rule_based 시각 / scale = 녹화 t
     trajs = _traj(gt)
     rb = []
     for k in cams:
@@ -242,7 +295,7 @@ def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
         if not p.exists():
             continue
         for e in json.loads(p.read_text(encoding="utf-8"))["events"]:
-            rb.append({"cam": k, "type": e["violation_type"], "t_gt": round(float(e["timestamp_s"]) + offset, 2),
+            rb.append({"cam": k, "type": e["violation_type"], "t_gt": round(float(e["timestamp_s"]) / scale + offset, 2),
                        "track_id": e["track_id"], "class": e.get("class_name"),
                        "pos": e.get("position_world"), "reason": (e.get("evidence") or {}).get("reason", ""),
                        "matched": None})
@@ -286,6 +339,7 @@ def score_episode(ep: Path, cams: list[int], opts: dict | None = None) -> dict:
                     best = (aid, d)
         e["nearest_actor"] = None if best is None else {"id": best[0], "dist_m": round(best[1], 2)}
     res = {"scenario": gt.get("scenario_type"), "seed": gt.get("seed"), "cams": cams, "time_offset_s": round(offset, 3),
+           "clock": clock,
            "recording": {k: meta.get(k) for k in ("fps", "n_frames", "max_frame_gap_s", "missing_files", "signals")},
            "gt_events": rows, "rb_events": rb, "false_positives": fps, "options": o,
            "counts": _counts(rows, fps)}
@@ -389,7 +443,7 @@ def run_episode(scenario: str, seed: int, ep: Path, cams: list[int], duration: f
         raise RuntimeError(f"live 실패 (종료 코드 {lr.returncode}) — {ep / 'live.log'}")
     gt_src = PROJECT_ROOT / "outputs" / f"live_{scenario}_seed{seed}.json"
     shutil.copy(gt_src, ep / "gt.json")
-    replay(ep, cams, rule_cfg, video)
+    replay(ep, cams, rule_cfg, video, wall_clock=(opts or {}).get("wall_clock", False))
     return score_episode(ep, cams, opts)
 
 
@@ -443,6 +497,8 @@ def main(argv=None):
         p.add_argument("--window-post", type=float, default=DEFAULTS["window_post_s"])
         p.add_argument("--gate-vehicle", type=float, default=DEFAULTS["gate_vehicle_m"])
         p.add_argument("--gate-pedestrian", type=float, default=DEFAULTS["gate_pedestrian_m"])
+        p.add_argument("--wall-clock", action="store_true",
+                       help="녹화 PC 시각 그대로 재생 (시나리오 시작 전 프레임 포함, 시뮬레이션 시각 보정 없음)")
 
     e = sub.add_parser("episode")
     e.add_argument("--scenario", required=True, choices=SCENARIOS)
@@ -469,7 +525,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     cams = [int(x) for x in a.cams.split(",")]
     opts = {"window_pre_s": a.window_pre, "window_post_s": a.window_post, "gate_vehicle_m": a.gate_vehicle,
-            "gate_pedestrian_m": a.gate_pedestrian}
+            "gate_pedestrian_m": a.gate_pedestrian, "wall_clock": a.wall_clock}
     out_root = PROJECT_ROOT / "outputs" / "eval"
 
     if a.cmd == "episode":
@@ -515,7 +571,7 @@ def main(argv=None):
         scores = []
         for ep in eps:
             if not a.no_replay:
-                replay(ep, cams, a.rule_config, a.video)
+                replay(ep, cams, a.rule_config, a.video, wall_clock=a.wall_clock)
             sc = score_episode(ep, cams, opts)
             scores.append(sc)
             _say_episode(sc)

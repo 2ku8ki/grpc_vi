@@ -1400,3 +1400,23 @@ def test_crossing_vehicles_are_never_in_the_same_junction_space_at_the_same_time
     raw_ids = {v["vehicle_id"]: v for v in raw.vehicles}
     for v in viol:                                                              # 위반 차량의 계획된 속도/행동은 건드리지 않는다
         assert v["target_speed_kph"] == raw_ids[v["vehicle_id"]]["target_speed_kph"]
+
+
+def test_camera_observable_violators_start_back_from_stop_line(sc):
+    """적색 우회전·과속 위반 차량은 카메라가 접근을 볼 수 있게 정지선에서 떨어져 출발한다.
+    (정지선 1~6 m 앞에서 출발하면 녹화로는 일시정지 여부/속도를 판단할 수 없었다.)
+    짧은 차로(남측 진입 20 m)는 목표 거리를 못 채우므로 차로가 허락하는 만큼만 요구한다."""
+    want = {"right_turn_red_no_stop": 15.0, "speeding": 20.0}
+    seen = 0
+    for st, seed in (("right_turn_violation", 2), ("right_turn_violation", 67972), ("compound", 0), ("speeding", 90900)):
+        plan = sc.generate(st, seed)
+        assert sc.validate(plan) == []
+        for v in plan.vehicles:
+            kind = (sc._a(v, "behavior") or {}).get("type")
+            if kind not in want:
+                continue
+            seen += 1
+            d = sc.stop_line_distance_m(v if not isinstance(v, dict) else type("V", (), v)())
+            lane_len = sum(sc.imap.links[lid].length for lid in sc.imap.spawn_chain[sc._a(v, "spawn_link")])
+            assert d >= min(want[kind], lane_len - 6.0) - 0.01, (st, seed, sc._a(v, "vehicle_id"), kind, d)
+    assert seen >= 5
