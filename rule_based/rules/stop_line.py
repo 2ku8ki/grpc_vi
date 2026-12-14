@@ -5,9 +5,18 @@
      통로 안에 있고, 진행 방향이 진입 방향과 heading_tolerance_deg 이내.
   2) 정지선 통과: 앞부분(지면 기준점 + 진입 방향 × front_offset_m)의 정지선 부호 거리가 음 → 0 이상으로 바뀌는 순간.
      두 프레임 사이를 선형 보간해 통과 시각을 구하고, 그 시각의 *실제* 신호 상태를 provider 에서 읽어 둔다.
-  3) 통과 후 기동 판정: 진입 방향 대비 진행 방향 변화 ≥ turn_threshold_deg 면 좌/우회전(ENU 반시계 + = 좌),
-     정지선에서 straight_decision_m 이상 진행하는 동안 변화 ≤ straight_tolerance_deg 면 직진.
-     maneuver_timeout_s 안에 못 정하거나 트랙이 끝나면 'unresolved'.
+  3) 통과 후 기동 판정
+     a) 진입 방향 대비 진행 방향(트랙 heading) 변화 ≥ turn_threshold_deg 면 좌/우회전 (ENU 반시계 + = 좌).
+     b) 정지선에서 straight_decision_m 이상 나아가면 '변위 방향'으로 정한다: 통과 지점 → 현재 위치 벡터가
+        진입 방향과 이루는 각(chord)이 ≤ -chord_turn_deg 면 우회전, ≥ +chord_turn_deg 면 좌회전, 그 사이면 직진.
+     c) 그 전에 트랙이 끝나거나 maneuver_timeout_s 가 지나면, 정지선에서 chord_min_m 이상 나아간 경우에 한해
+        마지막 위치의 chord 로 b) 와 같이 정하고, 아니면 'unresolved'.
+     (K-City 교차로의 우회전은 정지선 뒤 ~10 m 까지 거의 직진하다 꺾고, 카메라 트랙은 보통 10~14 m 에서 끝난다.
+      예전처럼 8 m 에서 heading 변화 ≤ 20° 를 직진으로 확정하면 우회전 차량을 직진 신호위반으로 잡았다.
+      heading 은 지연·화면 가장자리 잡음이 커서, 작은 각도 판정에는 chord 를 쓴다.)
+     d) 박스가 화면 가장자리(edge_margin_px 이내)에 닿은 프레임은 기동 판정에 쓰지 않는다. 화면 아래로 빠져나가는
+        차량은 박스 하단이 잘려 지면 기준점이 멈추고 옆으로 미끄러져, 직진 차량이 우회전처럼 보였다
+        (obs38 signal_violation_seed61218 cam4: 하단 480 px 에 닿은 뒤 heading −30°, chord −2.4°).
 통과 전 접근 구간의 (시각, 정지선 거리, 속도) 를 저장해 우회전 일시정지 여부 판단에 쓴다.
 """
 from __future__ import annotations
@@ -34,19 +43,23 @@ class Crossing:
     maneuver: str | None = None
     maneuver_t: float | None = None
     heading_change_deg: float | None = None
+    chord_deg: float | None = None              # 통과 지점 → 판정 위치 변위 방향 - 진입 방향 (deg, + = 좌)
 
 
 class StopLineMonitor:
     def __init__(self, front_offset_m=2.0, approach_length_m=30.0, lateral_margin_m=1.0,
                  heading_tolerance_deg=45.0, turn_threshold_deg=45.0, straight_decision_m=8.0,
-                 straight_tolerance_deg=20.0, maneuver_timeout_s=10.0, **_ignored):
+                 straight_tolerance_deg=None, maneuver_timeout_s=10.0, chord_turn_deg=1.5, chord_min_m=8.0,
+                 edge_margin_px=2.0, **_ignored):
         self.front_offset_m = float(front_offset_m)
         self.approach_length_m = float(approach_length_m)
         self.lateral_margin_m = float(lateral_margin_m)
         self.heading_tol = float(heading_tolerance_deg)
         self.turn_threshold = float(turn_threshold_deg)
         self.straight_decision_m = float(straight_decision_m)
-        self.straight_tol = float(straight_tolerance_deg)
+        self.chord_turn_deg = float(chord_turn_deg)
+        self.chord_min_m = float(chord_min_m)
+        self.edge_margin_px = float(edge_margin_px)
         self.maneuver_timeout_s = float(maneuver_timeout_s)
         self.state: dict[int, dict] = {}
         self.crossings: list[Crossing] = []
@@ -73,6 +86,9 @@ class StopLineMonitor:
             t = tr.last.timestamp
             cr: Crossing | None = st["crossing"]
             if cr is not None:
+                if self._clipped(tr, ctx.env.image_size):
+                    continue                                  # 잘린 박스의 지면점은 믿을 수 없다
+                st["last_p"] = p
                 if cr.maneuver is None:
                     self._resolve(cr, geom.arms[cr.arm], tr, p, t)
                 continue
@@ -104,6 +120,7 @@ class StopLineMonitor:
                               [round(float(v), 1) for v in tr.last.ground_px],
                               None if tr.speed_kph is None else round(tr.speed_kph, 2), sig, list(st["approach"]))
                 st["crossing"] = cr
+                st["last_p"] = p
                 self.crossings.append(cr)
                 self._resolve(cr, arm, tr, p, t)
             elif prev is None and sd >= 0:
@@ -113,9 +130,32 @@ class StopLineMonitor:
         for tr in ctx.removed:
             st = self.state.pop(tr.track_id, None)
             if st and st["crossing"] is not None and st["crossing"].maneuver is None:
-                st["crossing"].maneuver = "unresolved"
-                st["crossing"].maneuver_t = ctx.timestamp
-                self.newly_resolved.append(st["crossing"])
+                cr = st["crossing"]
+                cr.maneuver = self._by_chord(cr, geom.arms[cr.arm], st.get("last_p"), final=True)
+                cr.maneuver_t = ctx.timestamp
+                self.newly_resolved.append(cr)
+
+    def _clipped(self, tr, size) -> bool:
+        if size is None or tr.last is None or getattr(tr.last, "bbox", None) is None:
+            return False
+        x0, y0, x1, y1 = (float(v) for v in tr.last.bbox[:4])
+        m, (w, h) = self.edge_margin_px, size
+        return x0 <= m or y0 <= m or x1 >= w - 1 - m or y1 >= h - 1 - m
+
+    def _by_chord(self, cr: Crossing, arm, p, final: bool) -> str | None:
+        """통과 지점 → p 변위 방향으로 기동을 정한다. final 이 아니면 straight_decision_m, final 이면 chord_min_m 이상 나아가야 한다."""
+        if p is None:
+            return "unresolved" if final else None
+        if arm.signed_distance(p) < (self.chord_min_m if final else self.straight_decision_m):
+            return "unresolved" if final else None
+        v = np.asarray(p, float)[:2] - np.asarray(cr.ground_point, float)[:2]
+        c = wrap_deg(np.degrees(np.arctan2(v[1], v[0])) - arm.entry_heading_deg)
+        cr.chord_deg = round(float(c), 2)
+        if c <= -self.chord_turn_deg:
+            return "right"
+        if c >= self.chord_turn_deg:
+            return "left"
+        return "straight"
 
     def _resolve(self, cr: Crossing, arm, tr, p, t):
         if tr.heading is not None:
@@ -123,10 +163,10 @@ class StopLineMonitor:
             cr.heading_change_deg = round(d, 1)
             if abs(d) >= self.turn_threshold:
                 cr.maneuver = "left" if d > 0 else "right"
-            elif arm.signed_distance(p) >= self.straight_decision_m and abs(d) <= self.straight_tol:
-                cr.maneuver = "straight"
+        if cr.maneuver is None:
+            cr.maneuver = self._by_chord(cr, arm, p, final=False)
         if cr.maneuver is None and t - cr.t_cross > self.maneuver_timeout_s:
-            cr.maneuver = "unresolved"
+            cr.maneuver = self._by_chord(cr, arm, p, final=True)
         if cr.maneuver is not None:
             cr.maneuver_t = round(t, 4)
             self.newly_resolved.append(cr)
@@ -151,7 +191,7 @@ class StopLineMonitor:
         for c in self.crossings:
             out.append({"track_id": c.track_id, "arm": c.arm, "t_cross": c.t_cross, "frame_index": c.frame_index,
                         "front_point": c.front_point, "speed_kph": c.speed_kph, "maneuver": c.maneuver,
-                        "heading_change_deg": c.heading_change_deg,
+                        "heading_change_deg": c.heading_change_deg, "chord_deg": c.chord_deg,
                         "approach_observed_s": round(self.approach_observed_s(c), 3),
                         "signal": None if c.signal is None else c.signal.to_dict()})
         return out

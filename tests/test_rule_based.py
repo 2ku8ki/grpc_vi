@@ -276,6 +276,25 @@ def test_right_turn_on_red_after_full_stop_is_legal(tmp_path):
     assert pipe.engine.describe()["diagnostics"]["right_turn"]["stopped_before_turn"] == 1
 
 
+def test_late_wide_right_turn_is_not_straight_red_light(tmp_path):
+    # K-City 처럼 정지선 뒤 ~10 m 까지 직진하다 완만하게 오른쪽으로 꺾고, 카메라 트랙은 15 m 근처에서 끝난다.
+    # 예전에는 8 m 에서 heading 변화 ≤ 20° 로 직진을 확정해 red_light 로 잡았다.
+    path = polyline_path([[0, -30], [0, 9], [0.3, 11], [0.9, 13]], 6.0)
+    pipe = make_pipeline(signal_log(tmp_path, 1))
+    simulate(pipe, [{"cls": "vehicle", "path": path}], 9.0)
+    assert "red_light" not in _types(pipe)
+    cr = pipe.engine.stop_line.crossings
+    assert len(cr) == 1 and cr[0].maneuver == "right" and cr[0].chord_deg < 0
+
+
+def test_straight_track_ending_early_is_still_straight(tmp_path):
+    # 정지선 뒤 10 m 에서 화면을 벗어나는 직진 차량: chord_min_m(8 m) 이상 봤으니 마지막 위치로 직진 확정
+    pipe = make_pipeline(signal_log(tmp_path, 1))
+    simulate(pipe, [{"cls": "vehicle", "path": polyline_path([[0, -30], [0, 10]], 7.0)}], 9.0)
+    assert _types(pipe) == ["red_light"]
+    assert pipe.events[0]["evidence"]["maneuver"] == "straight"
+
+
 def test_right_turn_on_green_is_legal(tmp_path):
     pipe = make_pipeline(signal_log(tmp_path, 16))
     simulate(pipe, [_right(stop=False)], 12.0)

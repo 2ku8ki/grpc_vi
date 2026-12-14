@@ -1,6 +1,9 @@
 """교통법규 위반 자동 수집 대시보드 생성기.
 
-outputs/ 아래의 라이브 실행 결과(JSON, 'violations' 키 포함)를 모두 모아
+기본(--source observed): outputs/eval/**/score.json 의 rule_based 판정(카메라 녹화에서
+실제로 관측한 위반)을 모아 판정 카메라의 접근로 × 위반 유형으로 집계한다. 정답은 대조용.
+
+--source gt: outputs/ 아래의 라이브 실행 결과(JSON, 'violations' 키 포함)를 모두 모아
 접근로(구역) × 위반 유형으로 집계하고, 템플릿 HTML 에 데이터를 넣어
 outputs/dashboard/index.html 로 쓴다.
 
@@ -19,6 +22,7 @@ import argparse
 import datetime as dt
 import glob
 import json
+import re
 import shutil
 import os
 import sys
@@ -67,7 +71,7 @@ def _zone(e, cw, link):
 
 def collect(outputs):
     cw, link = _maps(outputs)
-    episodes, events = [], []
+    episodes, events, raw = [], [], []
     for path in sorted(glob.glob(os.path.join(outputs, "**", "*.json"), recursive=True)):
         if os.sep + "dashboard" + os.sep in path:
             continue
@@ -77,12 +81,24 @@ def collect(outputs):
         mtime = os.path.getmtime(path)
         rel = os.path.relpath(path, outputs).replace(os.sep, "/")
         ev = (d.get("violations") or {}).get("events", []) or []
-        ep_id = len(episodes)
-        episodes.append({
-            "id": ep_id, "file": rel, "scenario": d.get("scenario_type"), "seed": d.get("seed"),
+        raw.append(({
+            "id": None, "file": rel, "scenario": d.get("scenario_type"), "seed": d.get("seed"),
             "ts": mtime, "n_events": len(ev),
             "vehicles": len(d.get("vehicles") or []), "pedestrians": len(d.get("pedestrians") or []),
-        })
+        }, ev))
+    # 같은 (시나리오, seed) 는 결정적이라 batch_cam/batch_smoke/eval gt.json 등에 같은 결과가
+    # 여러 번 복사돼 있다. 가장 최근 파일 하나만 남겨 중복 집계를 막는다.
+    newest = {}
+    for ep, _ in raw:
+        k = (ep["scenario"], ep["seed"])
+        if k not in newest or ep["ts"] > newest[k]["ts"]:
+            newest[k] = ep
+    for ep, ev in raw:
+        if newest[(ep["scenario"], ep["seed"])] is not ep:
+            continue
+        ep_id = ep["id"] = len(episodes)
+        episodes.append(ep)
+        mtime = ep["ts"]
         for e in ev:
             z, how = _zone(e, cw, link)
             speed = e.get("peak_speed_kph", e.get("speed_kph", e.get("vehicle_speed_kph")))
@@ -93,6 +109,55 @@ def collect(outputs):
                 "speed_kph": round(speed, 1) if isinstance(speed, (int, float)) else None,
                 "cameras": e.get("cameras_primary") or e.get("cameras") or [],
                 "crosswalk_id": e.get("crosswalk_id"), "link": e.get("link"),
+            })
+    return episodes, events
+
+
+RULE_TYPES = ("red_light", "speeding", "jaywalking", "right_turn_red_no_stop")
+
+
+def collect_observed(outputs):
+    """카메라 녹화를 rule_based 로 판정한 결과(outputs/eval/**/score.json)를 모은다.
+
+    관측 이벤트 = score.json 의 rb_events (카메라/트랙 중복이 정리된 rule_based 판정).
+    접근로 = 판정한 카메라가 보는 접근로. 정답(gt_events)은 대조용으로 에피소드에 붙인다.
+    """
+    best = {}
+    for path in sorted(glob.glob(os.path.join(outputs, "eval", "**", "score.json"), recursive=True)):
+        s = _load(path)
+        if not isinstance(s, dict) or "rb_events" not in s:
+            continue
+        ep_dir = os.path.dirname(path)
+        meta = os.path.join(ep_dir, "rec", "meta.json")
+        ts = os.path.getmtime(meta if os.path.isfile(meta) else path)
+        k = (s.get("scenario"), s.get("seed"))
+        if k not in best or ts > best[k][0]:
+            best[k] = (ts, ep_dir, s)
+    episodes, events = [], []
+    for ts, ep_dir, s in sorted(best.values(), key=lambda x: x[0]):
+        gts = s.get("gt_events") or []
+        cnt = s.get("counts") or {}
+        ep_id = len(episodes)
+        episodes.append({
+            "id": ep_id, "file": os.path.relpath(ep_dir, outputs).replace(os.sep, "/"),
+            "scenario": s.get("scenario"), "seed": s.get("seed"), "ts": ts,
+            "n_events": len(s["rb_events"]), "cams": s.get("cams") or [],
+            # 대조용: 룰이 있는 유형별 정답/맞힘/놓침/화면 밖/잘못 잡음, 룰 없는 정답 수
+            "gt": {t: {x: c.get(x, 0) for x in ("gt", "TP", "FN", "out_of_view", "FP")}
+                   for t, c in cnt.items() if t in RULE_TYPES},
+            "gt_no_rule": sum(1 for g in gts if g.get("type") not in RULE_TYPES),
+        })
+        for r in s["rb_events"]:
+            m = r.get("matched")
+            actor = gts[m]["actor"] if isinstance(m, int) and 0 <= m < len(gts) else None
+            sp = re.search(r"([\d.]+)\s*km/h", r.get("reason") or "")
+            events.append({
+                "ep": ep_id, "type": r.get("type"), "zone": CAM_ARM.get(r.get("cam"), "C"), "zone_by": "rb_cam",
+                "t_s": r.get("t_gt"), "ts": ts + float(r.get("t_gt") or 0.0),
+                "subject": actor or f"#{r.get('track_id')}", "track_id": r.get("track_id"),
+                "speed_kph": float(sp.group(1)) if (sp and r.get("type") == "speeding") else None,
+                "cameras": [r["cam"]] if r.get("cam") else [],
+                "verdict": "TP" if actor else "FP", "reason": r.get("reason"),
             })
     return episodes, events
 
@@ -152,15 +217,17 @@ def main():
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--no-media", action="store_true",
                     help="녹화 프레임을 dashboard/media 로 복사하지 않고 outputs/eval 원본을 참조 (이 PC 에서만 보임)")
+    ap.add_argument("--source", choices=("observed", "gt"), default="observed",
+                    help="observed: 카메라 녹화 rule_based 판정(outputs/eval) / gt: 시뮬레이터 정답 라벨(live_*.json)")
     a = ap.parse_args()
 
-    episodes, events = collect(a.outputs)
+    episodes, events = (collect_observed if a.source == "observed" else collect)(a.outputs)
     rec = find_recording(a.outputs)
     if rec and not a.no_media:
         bundle_media(rec, a.outputs)
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "episodes": episodes, "events": events,
+        "source": a.source, "episodes": episodes, "events": events,
         "recording": rec,
         "cam_arm": {str(k): v for k, v in CAM_ARM.items()},
     }

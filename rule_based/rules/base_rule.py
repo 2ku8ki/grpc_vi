@@ -25,6 +25,7 @@ class RuleEnvironment:
     signals: object                    # SignalProvider
     calibrated: bool
     speed_limit_kph: float | None
+    image_size: tuple | None = None    # (W, H) px — 첫 프레임에서 채운다. 화면 가장자리에 잘린 박스 판별용
 
 
 @dataclass

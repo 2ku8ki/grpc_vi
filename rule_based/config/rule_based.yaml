@@ -98,8 +98,12 @@ stop_line:                  # 신호위반/우회전 위반 공용 정지선 통
   lateral_margin_m: 1.0
   heading_tolerance_deg: 45.0
   turn_threshold_deg: 45.0
-  straight_decision_m: 8.0
-  straight_tolerance_deg: 20.0
+  straight_decision_m: 14.0  # 이만큼 나아가면 변위 방향(chord)으로 직진/좌/우 확정. 우회전은 정지선 뒤 ~10 m 까지 거의 직진해서
+                            # 8 m 에서 확정하면 우회전 차량을 직진 신호위반으로 잡았다 (obs38 right_turn_violation 3건)
+  chord_turn_deg: 1.5       # 통과 지점→현재 위치 방향이 진입 방향에서 이만큼 이상 벗어나면 회전 (− 우 / + 좌).
+                            # obs38 트랙: 직진 |chord| ≤ 1°, 우회전 −2~−3°, 좌회전 +2~+3° (정지선 뒤 8~12 m)
+  chord_min_m: 8.0          # straight_decision_m 전에 트랙이 끝나면, 이만큼 이상 나아간 경우만 마지막 위치 chord 로 판정
+  edge_margin_px: 2.0       # 박스가 화면 가장자리에서 이만큼 이내면 기동 판정에서 뺀다 (화면 밖으로 잘린 박스의 지면점이 옆으로 미끄러짐)
   maneuver_timeout_s: 10.0
 
 rules:

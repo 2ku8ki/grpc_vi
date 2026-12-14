@@ -116,6 +116,8 @@ class RuleBasedPipeline:
                                                         self.tracker.removed_ids)
         removed = [self.track_manager.finished[i] for i in removed_ids]
         self.signals.poll(frame.timestamp)
+        if self.engine.env.image_size is None and frame.image is not None:
+            self.engine.env.image_size = (int(frame.image.shape[1]), int(frame.image.shape[0]))
         new = self.engine.update(frame.index, frame.timestamp, active, removed)
         self.n_frames += 1
         self._last_frame = frame
