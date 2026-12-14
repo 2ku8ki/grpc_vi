@@ -19,6 +19,7 @@ import argparse
 import datetime as dt
 import glob
 import json
+import shutil
 import os
 import sys
 import webbrowser
@@ -120,17 +121,47 @@ def find_recording(outputs):
     return None
 
 
+def bundle_media(rec: dict, outputs: str, size=(480, 360), quality=55) -> None:
+    """녹화 프레임을 outputs/dashboard/media/ 로 줄여 복사하고 rec["dir"] 를 거기로 바꾼다.
+
+    outputs/eval/ 은 .gitignore 라서 원본을 참조하면 pull 받은 다른 PC 에서 CCTV 화면이 비어 보인다.
+    박스 좌표는 640x480 기준 viewBox 로 그리므로 같은 4:3 비율로 줄이면 그대로 맞는다.
+    """
+    from PIL import Image
+    src = os.path.join(outputs, rec["source"])
+    dst = os.path.join(outputs, "dashboard", "media")
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    n = 0
+    for c in rec["cams"]:
+        os.makedirs(os.path.join(dst, f"cam{c}"), exist_ok=True)
+        for i in range(rec["n_frames"]):
+            f = os.path.join(src, f"cam{c}", f"{i:06d}.jpg")
+            if os.path.isfile(f):
+                Image.open(f).convert("RGB").resize(size, Image.LANCZOS).save(
+                    os.path.join(dst, f"cam{c}", f"{i:06d}.jpg"), quality=quality, optimize=True)
+                n += 1
+    rec["dir"] = "media"
+    mb = sum(os.path.getsize(os.path.join(r, x)) for r, _, fs in os.walk(dst) for x in fs) / 2 ** 20
+    print(f"media: {n} frames {size[0]}x{size[1]} q{quality} -> {dst} ({mb:.1f} MB)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--outputs", default=os.path.join(ROOT, "outputs"))
     ap.add_argument("--open", action="store_true")
+    ap.add_argument("--no-media", action="store_true",
+                    help="녹화 프레임을 dashboard/media 로 복사하지 않고 outputs/eval 원본을 참조 (이 PC 에서만 보임)")
     a = ap.parse_args()
 
     episodes, events = collect(a.outputs)
+    rec = find_recording(a.outputs)
+    if rec and not a.no_media:
+        bundle_media(rec, a.outputs)
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "episodes": episodes, "events": events,
-        "recording": find_recording(a.outputs),
+        "recording": rec,
         "cam_arm": {str(k): v for k, v in CAM_ARM.items()},
     }
     with open(TEMPLATE, encoding="utf-8") as f:
