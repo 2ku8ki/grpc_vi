@@ -1,0 +1,351 @@
+{
+  "episodes": [
+    {
+      "key": "pedestrian_yield_violation_seed210",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 42.2
+    },
+    {
+      "key": "illegal_parking_seed62098",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 31.9
+    },
+    {
+      "key": "jaywalking_seed56591",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.1
+    },
+    {
+      "key": "pedestrian_yield_violation_seed37898",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.4
+    },
+    {
+      "key": "signal_violation_seed9156",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.0
+    },
+    {
+      "key": "jaywalking_seed2908",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 34.0
+    },
+    {
+      "key": "pedestrian_waiting_seed15308",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.1
+    },
+    {
+      "key": "signal_violation_seed61218",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.7
+    },
+    {
+      "key": "illegal_parking_seed45277",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.4
+    },
+    {
+      "key": "pedestrian_yield_violation_seed63171",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.1
+    },
+    {
+      "key": "illegal_parking_seed94952",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.3
+    },
+    {
+      "key": "speeding_seed90900",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.8
+    },
+    {
+      "key": "jaywalking_seed93874",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.2
+    },
+    {
+      "key": "jaywalking_seed59263",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.8
+    },
+    {
+      "key": "illegal_parking_seed79071",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.4
+    },
+    {
+      "key": "pedestrian_waiting_seed37992",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.1
+    },
+    {
+      "key": "right_turn_violation_seed67972",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 33.2
+    },
+    {
+      "key": "right_turn_violation_seed89174",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 34.1
+    },
+    {
+      "key": "speeding_seed33145",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 32.9
+    },
+    {
+      "key": "jaywalking_seed25920",
+      "status": "ok",
+      "attempts": 1,
+      "elapsed_s": 31.9
+    }
+  ],
+  "status": {
+    "ok": 20
+  },
+  "by_scenario": {
+    "pedestrian_yield_violation": {
+      "episodes": 3,
+      "observed_violations": {
+        "ped_yield_violation": 5,
+        "ped_collision": 1,
+        "red_light": 3
+      },
+      "planned": {
+        "no_yield_to_pedestrian": {
+          "planned": 3,
+          "reproduced": 3
+        }
+      },
+      "unplanned_events": {
+        "ped_yield_violation": 2,
+        "ped_collision": 1,
+        "red_light": 3
+      },
+      "collisions": 1,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 0,
+      "events": 9,
+      "events_seen_by_primary": 7,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "1": 2,
+        "3": 3,
+        "5": 3,
+        "2": 1
+      }
+    },
+    "illegal_parking": {
+      "episodes": 4,
+      "observed_violations": {
+        "red_light": 2,
+        "illegal_parking": 5
+      },
+      "planned": {
+        "illegal_parking": {
+          "planned": 5,
+          "reproduced": 5
+        }
+      },
+      "unplanned_events": {
+        "red_light": 2
+      },
+      "collisions": 2,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 0,
+      "events": 7,
+      "events_seen_by_primary": 7,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "3": 2,
+        "2": 4,
+        "5": 1
+      }
+    },
+    "jaywalking": {
+      "episodes": 5,
+      "observed_violations": {
+        "red_light": 1,
+        "jaywalking": 5,
+        "ped_collision": 4
+      },
+      "planned": {
+        "jaywalking": {
+          "planned": 6,
+          "reproduced": 5
+        }
+      },
+      "unplanned_events": {
+        "red_light": 1,
+        "ped_collision": 4
+      },
+      "collisions": 4,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 0,
+      "events": 10,
+      "events_seen_by_primary": 10,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "2": 2,
+        "3": 2,
+        "5": 5,
+        "4": 1
+      }
+    },
+    "signal_violation": {
+      "episodes": 2,
+      "observed_violations": {
+        "red_light": 3
+      },
+      "planned": {
+        "run_red_light": {
+          "planned": 2,
+          "reproduced": 2
+        }
+      },
+      "unplanned_events": {
+        "red_light": 1
+      },
+      "collisions": 2,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 1,
+      "events": 3,
+      "events_seen_by_primary": 3,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "3": 1,
+        "4": 2
+      }
+    },
+    "pedestrian_waiting": {
+      "episodes": 2,
+      "observed_violations": {
+        "ped_waiting_not_yielded": 2,
+        "ped_collision": 2,
+        "ped_yield_violation": 5,
+        "red_light": 4
+      },
+      "planned": {
+        "no_yield_to_waiting_pedestrian": {
+          "planned": 2,
+          "reproduced": 2
+        }
+      },
+      "unplanned_events": {
+        "ped_waiting_not_yielded": 1,
+        "ped_collision": 2,
+        "ped_yield_violation": 5,
+        "red_light": 4
+      },
+      "collisions": 2,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 1,
+      "events": 13,
+      "events_seen_by_primary": 11,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "1": 2,
+        "4": 4,
+        "2": 5,
+        "5": 2
+      }
+    },
+    "speeding": {
+      "episodes": 2,
+      "observed_violations": {
+        "red_light": 3,
+        "speeding": 1
+      },
+      "planned": {
+        "speeding": {
+          "planned": 1,
+          "reproduced": 1
+        }
+      },
+      "unplanned_events": {
+        "red_light": 3
+      },
+      "collisions": 0,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 0,
+      "events": 4,
+      "events_seen_by_primary": 4,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "4": 3,
+        "2": 1
+      }
+    },
+    "right_turn_violation": {
+      "episodes": 2,
+      "observed_violations": {
+        "right_turn_red_no_stop": 1,
+        "ped_yield_violation": 3,
+        "ped_collision": 1
+      },
+      "planned": {
+        "right_turn_red_no_stop": {
+          "planned": 1,
+          "reproduced": 1
+        },
+        "no_yield_to_pedestrian": {
+          "planned": 2,
+          "reproduced": 1
+        }
+      },
+      "unplanned_events": {
+        "ped_yield_violation": 2,
+        "ped_collision": 1
+      },
+      "collisions": 1,
+      "episodes_with_leftover": 0,
+      "episodes_with_teleported_peds": 0,
+      "ego_not_held": 0,
+      "events": 5,
+      "events_seen_by_primary": 3,
+      "events_y_ambiguous": 0,
+      "events_by_judgeable_camera": {
+        "3": 1,
+        "1": 2,
+        "5": 2
+      }
+    }
+  },
+  "jobs": 20,
+  "completed": 20,
+  "elapsed_s": 668.7,
+  "out_dir": "C:\\Users\\장원정\\grpc_vi\\outputs\\batch_run_random_20261214_162431",
+  "settings": {
+    "duration_s": null,
+    "retries": 1,
+    "restart_every": 0,
+    "resume": false
+  }
+}
