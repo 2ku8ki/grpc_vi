@@ -22,7 +22,7 @@ morai_grpc:
   port: 7789
   grpc_src: C:/Users/장원정/AIMDrive/MoraiDrive/data_collection/third_party/grpc_inha_univ/src   # 이 PC 의 MORAI gRPC SDK. 환경변수 MORAI_GRPC_SRC 가 있으면 그것이 우선
   save_dir: C:/Users/Public/morai_rule_based   # MORAI 가 PNG 를 쓰는 임시 폴더 (한글 없는 경로). 읽은 뒤 지운다
-  camera_dir: CAMERA_1      # MORAI 가 만드는 센서 폴더 이름
+  camera_dir: CAMERA_2      # MORAI 가 만드는 센서 폴더 이름
   keep_files: false
 
 detector:
@@ -40,23 +40,24 @@ detector:
     pedestrian: [pedestrian, person]
 
 tracker:                    # ByteTrack (rule_based/tracking/tracker.py)
-  track_high_thresh: 0.5    # 1단계 연관 대상 검출 점수
+  track_high_thresh: 0.3    # 1단계 연관 대상 검출 점수 (MORAI 카메라 사전학습 YOLO 점수가 0.3~0.7 이라 0.5 면 트랙이 안 생겼다)
   track_low_thresh: 0.1     # 2단계(저신뢰) 연관 하한
-  new_track_thresh: 0.6     # 새 트랙 생성 최소 점수
+  new_track_thresh: 0.3     # 새 트랙 생성 최소 점수 (0.6 일 때 jaywalking_seed56591 보행자 트랙이 1프레임뿐)
   match_thresh: 0.8         # 1단계 최대 비용 (1 - IoU×score)
   second_match_thresh: 0.5
   unconfirmed_match_thresh: 0.7
   track_buffer_s: 1.0       # 이 시간 넘게 못 찾으면 트랙 제거 (ByteTrack track_buffer=30 @30fps 와 같음)
   frame_rate: null          # null = 영상 FPS
-  fuse_score: true
+  fuse_score: false         # true 면 비용 = 1 - IoU×score. 5 fps 녹화의 작은 보행자(폭 ~7 px, 점수 0.2~0.5)는 IoU×score 가 0.3 미만이라
+                            # 미확정 트랙이 다음 프레임에 못 이어져 1프레임 트랙만 생겼다 (jaywalking_seed56591: 최장 1 → 21 프레임)
   class_aware: true         # 차량↔보행자 사이 연관 금지 (ID 공간은 공유)
 
 track_manager:
   bbox_source: detection    # 기준점 계산에 쓸 박스: detection(이번 프레임 검출) | kalman(필터 값)
   history_len: 900
-  speed_window_s: 0.6       # 이 구간 지면 좌표를 시간에 대해 최소제곱 → 속도/방향
-  speed_min_samples: 5
-  speed_min_span_s: 0.3
+  speed_window_s: 1.0       # 이 구간 지면 좌표를 시간에 대해 최소제곱 → 속도/방향. 0.6 s 는 5 fps 녹화에서 샘플 3~4개뿐이라
+  speed_min_samples: 4      # (min_samples 5 미달) 모든 트랙의 속도/방향이 None → 정지선 기동 판정·과속 규칙이 동작하지 않았다
+  speed_min_span_s: 0.5
   heading_min_speed_mps: 0.5   # 이보다 느리면 직전 방향 유지
   heading_min_speed_px_s: 5.0
   max_lost_s: 2.0           # 추적기와 별개로, 이 시간 넘게 안 보인 이력은 종료 처리
@@ -88,7 +89,8 @@ signal:
     allow_with_file_source: false   # 파일 영상 + 실시간 신호는 시각이 맞지 않으므로 기본 거부
 
 stop_line:                  # 신호위반/우회전 위반 공용 정지선 통과 분석
-  front_offset_m: 2.0       # 설정 가정: 지면 기준점(bbox 하단 중앙) → 차량 앞부분 거리. 보정 후 실제 영상으로 조정
+  front_offset_m: 0.0       # 지면 기준점(bbox 하단 중앙) → 차량 앞부분 거리. 카메라 2~5 는 다가오는 차량 정면을 내려다봐서 bbox 하단이
+                            # 이미 앞범퍼다 (jaywalking_seed56591 cam5: 기준점이 정답 앞범퍼 위치와 0.3 m 이내). 2.0 이면 정지선 앞에 선 차를 통과로 봤다
   approach_length_m: 30.0
   lateral_margin_m: 1.0
   heading_tolerance_deg: 45.0

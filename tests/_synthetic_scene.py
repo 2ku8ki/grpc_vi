@@ -117,6 +117,9 @@ def right_turn_path(radius=8.0):
 # --------------------------------------------------------------------------- run
 def make_pipeline(signals=None, calibrated=True, map_geom="default", cfg_patch=None):
     cfg = load_config()
+    # 합성 장면은 지면점(bbox 하단 중앙)이 차량 중심 쪽이라 앞부분 = 지면점 + 2 m 로 가정한다.
+    # 실제 카메라용 기본값(rule_based.yaml stop_line.front_offset_m)과 분리해 테스트 기대값을 고정한다.
+    cfg.setdefault("stop_line", {})["front_offset_m"] = 2.0
     for k, v in (cfg_patch or {}).items():
         cfg.setdefault(k, {}).update(v)
     m = synthetic_map() if map_geom == "default" else map_geom
