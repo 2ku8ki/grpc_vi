@@ -61,6 +61,9 @@ track_manager:
   heading_min_speed_mps: 0.5   # 이보다 느리면 직전 방향 유지
   heading_min_speed_px_s: 5.0
   max_lost_s: 2.0           # 추적기와 별개로, 이 시간 넘게 안 보인 이력은 종료 처리
+  # 박스 불연속(앞뒤 차량 박스 합쳐짐/갈라짐) 이후는 새 구간으로 보고 속도를 다시 잰다. null = 끔
+  size_jump_ratio: 1.5      # 한 프레임에 bbox 너비/높이가 이 배율 이상 바뀌면 불연속 (5 fps 에서 다가오는 차량의 자연 증가는 ~1.15)
+  max_step_speed_kph: 150.0 # 한 스텝 지면 이동이 이 속도를 넘으면 불연속
 
 # 영상(px) → MGeo ENU(m) 대응점. 실제 CCTV 화면에서 지면 위 특징점(정지선 끝, 횡단보도 모서리 등)을 찍고
 # 같은 점의 MGeo 좌표(outputs/intersection_report.json 의 stop_line/polygons 등)를 같은 순서로 넣는다.

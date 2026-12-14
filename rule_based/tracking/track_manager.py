@@ -7,6 +7,11 @@ ByteTracker 가 프레임마다 ID 를 붙인 박스를 주면, 여기서 ID 별
 을 쌓는다. 속도는 최근 speed_window_s 의 위치를 시간에 대해 최소제곱 직선으로 맞춘 기울기다
 (프레임 간 차분보다 좌표 잡음에 강하다).
 
+박스 불연속: 앞뒤 차량이 박스 하나로 합쳐지거나 갈라지면 bbox 크기가 한 프레임에 크게 바뀌고 지면 기준점이
+몇 m 튄다. 그 점을 최소제곱에 넣으면 정지 차량도 수십 km/h 로 나온다 (jaywalking_seed56591 cam4: 정지 차량
+박스 높이 21 -> 53 px, 기준점 7 m 이동 -> 43 km/h 과속 오검출). 박스 크기 비율이 size_jump_ratio 이상이거나
+한 스텝 이동 속도가 max_step_speed_kph 를 넘으면 그 샘플부터 새 구간으로 보고, 속도/방향은 현재 구간 샘플로만 계산한다.
+
 상태: active(이번 프레임 관측) / lost(추적기가 잠시 잃음) / removed(추적기가 제거, 또는 max_lost_s 초과).
 """
 from __future__ import annotations
@@ -31,6 +36,7 @@ class TrackSample:
     ground_px: np.ndarray
     world: np.ndarray | None          # (2,) ENU m, 보정 없거나 수평선 너머면 None
     score: float
+    segment: int = 0                  # 박스 불연속마다 1씩 증가. 속도는 같은 구간 샘플로만 계산
 
 
 @dataclass
@@ -49,6 +55,8 @@ class TrackHistory:
     heading: float | None = None           # ENU deg (0 = +X 동쪽, CCW)
     image_heading: float | None = None     # 영상 deg (0 = +u 오른쪽, 시계방향 = +v 아래)
     violations: list = field(default_factory=list)
+    segment: int = 0
+    n_jumps: int = 0
 
     def __post_init__(self):
         self.samples = deque(maxlen=self.max_len)
@@ -106,7 +114,8 @@ class TrackManager:
     def __init__(self, calibration: HomographyCalibration | None = None, history_len: int = 900,
                  speed_window_s: float = 0.8, speed_min_samples: int = 5, speed_min_span_s: float = 0.4,
                  heading_min_speed_mps: float = 0.5, heading_min_speed_px_s: float = 5.0,
-                 max_lost_s: float = 2.0, bbox_source: str = "detection", **_ignored):
+                 max_lost_s: float = 2.0, bbox_source: str = "detection", size_jump_ratio: float | None = 1.5,
+                 max_step_speed_kph: float | None = 150.0, **_ignored):
         self.calibration = calibration
         self.history_len = int(history_len)
         self.speed_window_s = float(speed_window_s)
@@ -116,6 +125,8 @@ class TrackManager:
         self.heading_min_speed_px_s = float(heading_min_speed_px_s)
         self.max_lost_s = float(max_lost_s)
         self.bbox_source = bbox_source
+        self.size_jump_ratio = None if size_jump_ratio is None else float(size_jump_ratio)
+        self.max_step_speed_kph = None if max_step_speed_kph is None else float(max_step_speed_kph)
         self.tracks: dict[int, TrackHistory] = {}
         self.finished: dict[int, TrackHistory] = {}
 
@@ -155,17 +166,33 @@ class TrackManager:
             w = self.calibration.image_to_world(s.ground_px[None])[0]
             s.world = w if np.isfinite(w).all() else None
         prev = h.last if h.samples else None
+        if prev is not None and self._is_jump(prev, s):
+            h.segment += 1
+            h.n_jumps += 1
+        s.segment = h.segment
         h.samples.append(s)
         h.last_seen = s.timestamp
-        if prev is not None:
+        if prev is not None and prev.segment == s.segment:      # 불연속 이동은 이동 거리에 넣지 않는다
             h.distance_px += float(np.linalg.norm(s.ground_px - prev.ground_px))
             if s.world is not None and prev.world is not None:
                 h.distance_m += float(np.linalg.norm(s.world - prev.world))
         self._kinematics(h)
 
+    def _is_jump(self, a: TrackSample, b: TrackSample) -> bool:
+        if self.size_jump_ratio is not None:
+            for i, j in ((2, 0), (3, 1)):                        # 너비, 높이
+                sa, sb = a.bbox[i] - a.bbox[j], b.bbox[i] - b.bbox[j]
+                if sa > 0 and sb > 0 and max(sa / sb, sb / sa) >= self.size_jump_ratio:
+                    return True
+        if self.max_step_speed_kph is not None and a.world is not None and b.world is not None:
+            dt = b.timestamp - a.timestamp
+            if dt > 0 and float(np.linalg.norm(b.world - a.world)) / dt * MPS_TO_KPH > self.max_step_speed_kph:
+                return True
+        return False
+
     def _kinematics(self, h: TrackHistory):
         t_now = h.last.timestamp
-        win = [q for q in h.samples if q.timestamp >= t_now - self.speed_window_s]
+        win = [q for q in h.samples if q.timestamp >= t_now - self.speed_window_s and q.segment == h.segment]
         if len(win) >= self.speed_min_samples and win[-1].timestamp - win[0].timestamp >= self.speed_min_span_s:
             t = np.array([q.timestamp for q in win])
             v_px = _lsq_velocity(t, np.array([q.ground_px for q in win]))
@@ -180,6 +207,10 @@ class TrackManager:
                 if sp >= self.heading_min_speed_mps:
                     h.heading = math.degrees(math.atan2(v[1], v[0]))   # 정지 중에는 마지막 방향 유지
             elif self.calibration is not None:
+                h.speed_kph = None
+        else:                                                    # 샘플 부족(새 구간 포함): 이전 값을 들고 가지 않는다
+            h.speed_px_s = None
+            if self.calibration is not None:
                 h.speed_kph = None
 
     def all_tracks(self) -> list[TrackHistory]:

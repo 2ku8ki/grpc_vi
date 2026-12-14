@@ -141,6 +141,47 @@ def test_speed_noise_robustness_with_pixel_noise():
     assert pipe.track_manager.all_tracks()[0].speed_kph == pytest.approx(28.8, abs=3.0)
 
 
+def _tm_feed(tm, boxes, fps=5.0):
+    """boxes: 프레임별 bbox (트랙 1개). TrackManager 에 직접 넣고 속도 이력을 돌려준다."""
+    from types import SimpleNamespace
+    out = []
+    for i, b in enumerate(boxes):
+        st = SimpleNamespace(track_id=1, class_name="vehicle", bbox=np.asarray(b, float), score=0.9,
+                             last_detection=SimpleNamespace(bbox=np.asarray(b, float)))
+        tm.update([st], i, i / fps)
+        out.append(tm.tracks[1].speed_kph)
+    return out
+
+
+def test_bbox_merge_jump_does_not_make_stationary_vehicle_speed():
+    # 정지 차량 박스가 뒤차와 합쳐져 높이 35 -> 90 px 로 커지고 하단(지면점)이 아래로 튐 (실측 cam4 오검출 재현)
+    from rule_based.tracking.track_manager import TrackManager
+    u, v = world_to_px([0.0, -10.0])
+    small = [u - 25, v - 35, u + 25, v]
+    big = [u - 30, v - 35, u + 30, v + 55]
+    tm = TrackManager(calibration(), speed_window_s=1.0, speed_min_samples=4, speed_min_span_s=0.5)
+    sp = _tm_feed(tm, [small] * 10 + [big] * 10)
+    assert tm.tracks[1].n_jumps == 1
+    assert max(x for x in sp if x is not None) < 3.0          # 불연속 이후 구간만 써서 정지 유지
+    # 끄면 같은 입력이 수십 km/h 로 나온다 (기존 동작)
+    tm_off = TrackManager(calibration(), speed_window_s=1.0, speed_min_samples=4, speed_min_span_s=0.5,
+                          size_jump_ratio=None, max_step_speed_kph=None)
+    assert max(x for x in _tm_feed(tm_off, [small] * 10 + [big] * 10) if x is not None) > 20.0
+
+
+def test_smooth_approach_is_not_a_jump():
+    # 다가오는 차량: 박스가 프레임마다 10 % 씩 커지며 이동 — 불연속으로 보지 않는다
+    from rule_based.tracking.track_manager import TrackManager
+    tm = TrackManager(calibration(), speed_window_s=1.0, speed_min_samples=4, speed_min_span_s=0.5)
+    boxes = []
+    for i in range(15):
+        u, v = world_to_px([0.0, -20.0 + 1.6 * i])             # 1.6 m / 0.2 s = 28.8 km/h
+        w, h = 30 * 1.1 ** i, 21 * 1.1 ** i
+        boxes.append([u - w / 2, v - h, u + w / 2, v])
+    sp = _tm_feed(tm, boxes)
+    assert tm.tracks[1].n_jumps == 0 and sp[-1] == pytest.approx(28.8, abs=2.0)
+
+
 def test_without_calibration_only_detection_and_tracking():
     pipe = make_pipeline(calibrated=False)
     assert pipe.engine.rules == []
