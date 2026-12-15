@@ -260,7 +260,7 @@ const DEFAULT_REC = DATA.recording, ORDER = ["N", "E", "W", "S"];
 let R = DEFAULT_REC;                                         // 지금 재생 중인 녹화
 Object.assign(st, { playing: true, allObj: true, recEp: null, loading: false, feedAll: false });
 const ARM_OF = Object.fromEntries(Object.entries(DATA.cam_arm || {}).map(([c, a]) => [a, c]));
-const recDir = d => /^(\.\.\/|\/|[a-z]+:)/i.test(d) ? d : "../dashboard/" + d;   // 대시보드 media/ 는 리포트에서 본 경로로
+const recDir = d => d;                                       // 녹화 경로는 build_report 가 report/ 기준으로 맞춰 둔다
 $("#cams").innerHTML = ORDER.filter(z => ARM_OF[z]).map(z => `<div class="cam" data-z="${z}"><img data-cam="${ARM_OF[z]}" alt="">
   <svg data-ov="${ARM_OF[z]}" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice"></svg><span class="tag">CAM${ARM_OF[z]} · ${ZN[z]} 접근로</span>
   <div class="sig" data-sig="${z}" hidden></div><span class="cnt" data-cnt="${z}"></span></div>`).join("");

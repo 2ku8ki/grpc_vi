@@ -68,17 +68,55 @@ def recording_for_report(outputs: str):
     return rec
 
 
-def write_report_recordings(episodes, outputs: str):
+MEDIA_SIZE, MEDIA_QUALITY = (320, 240), 45
+
+
+def _shrink(job):
+    from PIL import Image
+    src, dst = job
+    if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
+        return 0                                         # 이미 만든 이미지는 다시 만들지 않는다
+    Image.open(src).convert("RGB").resize(MEDIA_SIZE, Image.LANCZOS).save(dst, quality=MEDIA_QUALITY, optimize=True)
+    return 1
+
+
+def bundle_report_media(rec: dict, outputs: str, sub: str) -> list:
+    """녹화 프레임을 report/media/<sub>/cam<k>/ 로 줄여 복사할 작업 목록을 만들고 rec["dir"] 를 거기로 바꾼다.
+
+    outputs/eval 은 .gitignore 라서 원본을 참조하면 pull 받은 다른 PC 에서 CCTV 화면이 비어 보인다.
+    박스 좌표는 640x480 기준 viewBox 로 그리므로 같은 4:3 비율로 줄이면 그대로 맞는다.
+    """
+    src = os.path.join(outputs, rec["source"])
+    dst = os.path.join(outputs, "report", "media", sub)
+    jobs = []
+    for c in rec["cams"]:
+        os.makedirs(os.path.join(dst, f"cam{c}"), exist_ok=True)
+        for k in range(rec["n_frames"]):
+            f = os.path.join(src, f"cam{c}", f"{k:06d}.jpg")
+            if os.path.isfile(f):
+                jobs.append((f, os.path.join(dst, f"cam{c}", f"{k:06d}.jpg")))
+    rec["dir"] = f"media/{sub}"
+    return jobs
+
+
+def write_report_recordings(episodes, outputs: str, bundle: bool = True):
     """영상 선택용: 녹화가 있는 회차마다 재생 데이터를 report/rec/ep<번호>.js 로 쓰고 rec_id 를 붙인다.
 
-    한 영상에 그 회차에서 판정된 모든 위반(여러 유형)이 박스로 보인다. 프레임 이미지는 outputs/eval 원본을 참조한다.
+    한 영상에 그 회차에서 판정된 모든 위반(여러 유형)이 박스로 보인다.
+    bundle: 프레임 이미지를 report/media 로 줄여 복사한다 (다른 PC 에서도 보임). 끄면 outputs/eval 원본을 참조한다.
     정답 박스(boxes)는 리포트에서 쓰지 않으므로 뺀다.
     """
     rec_out = os.path.join(outputs, "report", "rec")
     if os.path.isdir(rec_out):
         shutil.rmtree(rec_out)
     os.makedirs(rec_out)
-    n = 0
+    media = os.path.join(outputs, "report", "media")
+    if bundle and os.path.isdir(media):                  # 목록에서 빠진 회차의 이미지는 지운다
+        keep = {f"ep{i}" for i in range(len(episodes))}
+        for d in os.listdir(media):
+            if d not in keep:
+                shutil.rmtree(os.path.join(media, d))
+    jobs, n = [], 0
     for i, ep in enumerate(episodes):
         ep["rec_id"] = None
         ep_dir = os.path.join(outputs, ep.get("file") or "")
@@ -88,11 +126,20 @@ def write_report_recordings(episodes, outputs: str):
         if not r:
             continue
         r.pop("boxes", None)
+        if bundle:
+            jobs += bundle_report_media(r, outputs, f"ep{i}")
+        else:                                            # build_recording 은 dashboard/ 기준 경로 → report/ 기준으로
+            r["dir"] = os.path.relpath(os.path.join(outputs, r["source"]), os.path.join(outputs, "report")).replace(os.sep, "/")
         with open(os.path.join(rec_out, f"ep{i}.js"), "w", encoding="utf-8") as f:
             f.write(f"REC_LOADED({i},{json.dumps(r, ensure_ascii=False, separators=(',', ':'))});\n")
         ep["rec_id"] = i
         n += 1
     print(f"recordings: {n}/{len(episodes)} -> {rec_out}")
+    if jobs:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
+            made = sum(ex.map(_shrink, jobs, chunksize=64))
+        print(f"media: {len(jobs)} frames ({made} new) -> {media}")
 
 
 def main():
@@ -102,6 +149,8 @@ def main():
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--start", default="2026-12-01", help="데이터 통계용 가상 날짜의 시작일 (YYYY-MM-DD)")
     ap.add_argument("--days", type=int, default=7, help="분석 회차를 며칠에 나눠 배정할지")
+    ap.add_argument("--no-media", action="store_true",
+                    help="CCTV 프레임을 report/media 로 복사하지 않고 outputs/eval 원본을 참조 (이 PC 에서만 보임)")
     a = ap.parse_args()
 
     origin = "outputs/eval (rule_based 판정)" if a.source == "observed" else "live_*.json (시뮬레이터 정답)"
@@ -138,7 +187,7 @@ def main():
             e["hour"] = sec // 3600
             e["time"] = f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
-    write_report_recordings(episodes, a.outputs)
+    write_report_recordings(episodes, a.outputs, bundle=not a.no_media)
 
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
