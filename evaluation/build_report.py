@@ -86,15 +86,29 @@ def main():
             origin = "outputs/dashboard/index.html 에 저장된 집계"
             print("[info] outputs/eval 이 없어 대시보드에 저장된 데이터를 사용합니다.")
 
-    # 시뮬레이션 회차에는 실제 날짜가 없으므로, 기록 순서대로 --days 일에 고르게 나눠 가상 날짜를 붙인다.
+    # 시뮬레이션 회차에는 실제 날짜·시각이 없으므로, 기록 순서대로 --days 일에 고르게 나눠 가상 날짜를 붙인다.
     order = sorted(range(len(episodes)), key=lambda i: episodes[i].get("ts", 0))
     start = dt.date.fromisoformat(a.start)
     days = max(1, a.days)
     for rank, i in enumerate(order):
         episodes[i]["date"] = (start + dt.timedelta(days=rank * days // max(1, len(order)))).isoformat()
+    # 같은 날짜 안에서는 회차 순서대로 06시~23시에 고르게 나눠 가상 시작 시각을 붙인다.
+    by_date = {}
+    for i in order:
+        by_date.setdefault(episodes[i]["date"], []).append(i)
+    for idxs in by_date.values():
+        n = len(idxs)
+        for k, i in enumerate(idxs):
+            hour = 6 + (round(k * 17 / (n - 1)) if n > 1 else 12)
+            minute = int(episodes[i].get("ts", 0) // 60) % 60
+            episodes[i]["start_s"] = hour * 3600 + minute * 60
     for e in events:
         if 0 <= e.get("ep", -1) < len(episodes):
-            e["date"] = episodes[e["ep"]]["date"]
+            ep = episodes[e["ep"]]
+            e["date"] = ep["date"]
+            sec = int(ep["start_s"] + float(e.get("t_s") or 0)) % 86400
+            e["hour"] = sec // 3600
+            e["time"] = f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
