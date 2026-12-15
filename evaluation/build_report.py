@@ -18,11 +18,12 @@ import argparse
 import datetime as dt
 import json
 import os
+import shutil
 import sys
 import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from build_dashboard import CAM_ARM, ROOT, collect, collect_observed, find_recording  # noqa: E402
+from build_dashboard import CAM_ARM, ROOT, build_recording, collect, collect_observed, find_recording  # noqa: E402
 
 TEMPLATE = os.path.join(ROOT, "evaluation", "report_template.html")
 
@@ -67,14 +68,31 @@ def recording_for_report(outputs: str):
     return rec
 
 
-def link_episode_recordings(episodes, outputs: str):
-    """시나리오 선택용: 대시보드가 만든 회차별 녹화(dashboard/rec/ep<id>.js)를 (시나리오, seed)로 찾아 rec_id 를 붙인다."""
-    d = _dashboard_data(outputs) or {}
-    rec_dir = os.path.join(outputs, "dashboard", "rec")
-    by_key = {(e.get("scenario"), e.get("seed")): e.get("id") for e in d.get("episodes") or []
-              if e.get("rec") and os.path.isfile(os.path.join(rec_dir, f"ep{e.get('id')}.js"))}
-    for ep in episodes:
-        ep["rec_id"] = by_key.get((ep.get("scenario"), ep.get("seed")))
+def write_report_recordings(episodes, outputs: str):
+    """영상 선택용: 녹화가 있는 회차마다 재생 데이터를 report/rec/ep<번호>.js 로 쓰고 rec_id 를 붙인다.
+
+    한 영상에 그 회차에서 판정된 모든 위반(여러 유형)이 박스로 보인다. 프레임 이미지는 outputs/eval 원본을 참조한다.
+    정답 박스(boxes)는 리포트에서 쓰지 않으므로 뺀다.
+    """
+    rec_out = os.path.join(outputs, "report", "rec")
+    if os.path.isdir(rec_out):
+        shutil.rmtree(rec_out)
+    os.makedirs(rec_out)
+    n = 0
+    for i, ep in enumerate(episodes):
+        ep["rec_id"] = None
+        ep_dir = os.path.join(outputs, ep.get("file") or "")
+        if not os.path.isfile(os.path.join(ep_dir, "rec", "meta.json")):
+            continue
+        r = build_recording(ep_dir, outputs)
+        if not r:
+            continue
+        r.pop("boxes", None)
+        with open(os.path.join(rec_out, f"ep{i}.js"), "w", encoding="utf-8") as f:
+            f.write(f"REC_LOADED({i},{json.dumps(r, ensure_ascii=False, separators=(',', ':'))});\n")
+        ep["rec_id"] = i
+        n += 1
+    print(f"recordings: {n}/{len(episodes)} -> {rec_out}")
 
 
 def main():
@@ -120,7 +138,7 @@ def main():
             e["hour"] = sec // 3600
             e["time"] = f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
-    link_episode_recordings(episodes, a.outputs)
+    write_report_recordings(episodes, a.outputs)
 
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
