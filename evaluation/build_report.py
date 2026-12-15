@@ -68,19 +68,36 @@ def recording_for_report(outputs: str):
     return rec
 
 
-MEDIA_SIZE, MEDIA_QUALITY = (320, 240), 45
+MEDIA_LQ = ((320, 240), 45)      # 보통 영상: 용량을 줄인 크기·JPEG 품질
+MEDIA_HQ = ((640, 480), 60)      # 위반 장면이 많은 상위 영상: 원본 크기
 
 
 def _shrink(job):
     from PIL import Image
-    src, dst = job
+    src, dst, (size, quality) = job
     if os.path.isfile(dst) and os.path.getmtime(dst) >= os.path.getmtime(src):
-        return 0                                         # 이미 만든 이미지는 다시 만들지 않는다
-    Image.open(src).convert("RGB").resize(MEDIA_SIZE, Image.LANCZOS).save(dst, quality=MEDIA_QUALITY, optimize=True)
+        with Image.open(dst) as im:                      # 이미 같은 크기로 만든 이미지는 다시 만들지 않는다
+            if im.size == size:
+                return 0
+    im = Image.open(src).convert("RGB")
+    if im.size != size:
+        im = im.resize(size, Image.LANCZOS)
+    im.save(dst, quality=quality, optimize=True)
     return 1
 
 
-def bundle_report_media(rec: dict, outputs: str, sub: str) -> list:
+def video_rank(episodes, events):
+    """영상 목록 순서: 위반 유형 수 → 위반 건수가 많은 순 (report_template 의 VIDS 정렬과 같다)."""
+    by_ep = {}
+    for e in events:
+        by_ep.setdefault(e.get("ep"), []).append(e.get("type"))
+    def key(i):
+        t = by_ep.get(i, [])
+        return (-len(set(t)), -len(t), episodes[i].get("seed") or 0)
+    return sorted(range(len(episodes)), key=key)
+
+
+def bundle_report_media(rec: dict, outputs: str, sub: str, spec=MEDIA_LQ) -> list:
     """녹화 프레임을 report/media/<sub>/cam<k>/ 로 줄여 복사할 작업 목록을 만들고 rec["dir"] 를 거기로 바꾼다.
 
     outputs/eval 은 .gitignore 라서 원본을 참조하면 pull 받은 다른 PC 에서 CCTV 화면이 비어 보인다.
@@ -94,16 +111,17 @@ def bundle_report_media(rec: dict, outputs: str, sub: str) -> list:
         for k in range(rec["n_frames"]):
             f = os.path.join(src, f"cam{c}", f"{k:06d}.jpg")
             if os.path.isfile(f):
-                jobs.append((f, os.path.join(dst, f"cam{c}", f"{k:06d}.jpg")))
+                jobs.append((f, os.path.join(dst, f"cam{c}", f"{k:06d}.jpg"), spec))
     rec["dir"] = f"media/{sub}"
     return jobs
 
 
-def write_report_recordings(episodes, outputs: str, bundle: bool = True):
+def write_report_recordings(episodes, events, outputs: str, bundle: bool = True, hq_top: int = 15):
     """영상 선택용: 녹화가 있는 회차마다 재생 데이터를 report/rec/ep<번호>.js 로 쓰고 rec_id 를 붙인다.
 
     한 영상에 그 회차에서 판정된 모든 위반(여러 유형)이 박스로 보인다.
     bundle: 프레임 이미지를 report/media 로 줄여 복사한다 (다른 PC 에서도 보임). 끄면 outputs/eval 원본을 참조한다.
+    hq_top: 목록 상위(위반 장면이 많은) 영상 몇 개를 원본 크기(640x480)로 넣을지. 나머지는 320x240.
     정답 박스(boxes)는 리포트에서 쓰지 않으므로 뺀다.
     """
     rec_out = os.path.join(outputs, "report", "rec")
@@ -116,8 +134,12 @@ def write_report_recordings(episodes, outputs: str, bundle: bool = True):
         for d in os.listdir(media):
             if d not in keep:
                 shutil.rmtree(os.path.join(media, d))
+    has_rec = [i for i in video_rank(episodes, events)
+               if os.path.isfile(os.path.join(outputs, episodes[i].get("file") or "", "rec", "meta.json"))]
+    hq = set(has_rec[:max(0, hq_top)])
     jobs, n = [], 0
     for i, ep in enumerate(episodes):
+        ep["hq"] = bundle and i in hq
         ep["rec_id"] = None
         ep_dir = os.path.join(outputs, ep.get("file") or "")
         if not os.path.isfile(os.path.join(ep_dir, "rec", "meta.json")):
@@ -127,7 +149,7 @@ def write_report_recordings(episodes, outputs: str, bundle: bool = True):
             continue
         r.pop("boxes", None)
         if bundle:
-            jobs += bundle_report_media(r, outputs, f"ep{i}")
+            jobs += bundle_report_media(r, outputs, f"ep{i}", MEDIA_HQ if ep["hq"] else MEDIA_LQ)
         else:                                            # build_recording 은 dashboard/ 기준 경로 → report/ 기준으로
             r["dir"] = os.path.relpath(os.path.join(outputs, r["source"]), os.path.join(outputs, "report")).replace(os.sep, "/")
         with open(os.path.join(rec_out, f"ep{i}.js"), "w", encoding="utf-8") as f:
@@ -139,7 +161,7 @@ def write_report_recordings(episodes, outputs: str, bundle: bool = True):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
             made = sum(ex.map(_shrink, jobs, chunksize=64))
-        print(f"media: {len(jobs)} frames ({made} new) -> {media}")
+        print(f"media: {len(jobs)} frames ({made} new, 원본 크기 영상 {len(hq)}개) -> {media}")
 
 
 def main():
@@ -151,6 +173,7 @@ def main():
     ap.add_argument("--days", type=int, default=7, help="분석 회차를 며칠에 나눠 배정할지")
     ap.add_argument("--no-media", action="store_true",
                     help="CCTV 프레임을 report/media 로 복사하지 않고 outputs/eval 원본을 참조 (이 PC 에서만 보임)")
+    ap.add_argument("--hq-top", type=int, default=15, help="위반 장면이 많은 상위 몇 개 영상을 원본 크기(640x480)로 넣을지")
     a = ap.parse_args()
 
     origin = "outputs/eval (rule_based 판정)" if a.source == "observed" else "live_*.json (시뮬레이터 정답)"
@@ -187,7 +210,7 @@ def main():
             e["hour"] = sec // 3600
             e["time"] = f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
 
-    write_report_recordings(episodes, a.outputs, bundle=not a.no_media)
+    write_report_recordings(episodes, events, a.outputs, bundle=not a.no_media, hq_top=a.hq_top)
 
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),

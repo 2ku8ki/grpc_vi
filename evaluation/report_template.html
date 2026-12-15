@@ -273,7 +273,7 @@ const typesOf = id => USED.filter(t => evOf(id).some(e => e.type === t));
 const VIDS = EP.map((ep, i) => ({ ep, i })).filter(v => v.ep.rec_id != null)
   .sort((a, b) => typesOf(b.i).length - typesOf(a.i).length || evOf(b.i).length - evOf(a.i).length || a.ep.seed - b.ep.seed);
 const vidLabel = v => { const ts = typesOf(v.i), n = evOf(v.i).length;
-  return `시드 ${v.ep.seed} · ${ts.length ? ts.map(t => TYPE[t].label).join("·") + ` (${n}건)` : "위반 없음"}`; };
+  return `${v.ep.hq ? "[고화질] " : ""}시드 ${v.ep.seed} · ${ts.length ? ts.map(t => TYPE[t].label).join("·") + ` (${n}건)` : "위반 없음"}`; };
 $("#epSel").innerHTML = VIDS.map(v => `<option value="${v.ep.rec_id}">${esc(vidLabel(v))}</option>`).join("");
 $("#epSel").disabled = !VIDS.length;
 $("#epSel").onchange = e => loadEp(+e.target.value);
