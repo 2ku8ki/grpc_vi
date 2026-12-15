@@ -67,6 +67,16 @@ def recording_for_report(outputs: str):
     return rec
 
 
+def link_episode_recordings(episodes, outputs: str):
+    """시나리오 선택용: 대시보드가 만든 회차별 녹화(dashboard/rec/ep<id>.js)를 (시나리오, seed)로 찾아 rec_id 를 붙인다."""
+    d = _dashboard_data(outputs) or {}
+    rec_dir = os.path.join(outputs, "dashboard", "rec")
+    by_key = {(e.get("scenario"), e.get("seed")): e.get("id") for e in d.get("episodes") or []
+              if e.get("rec") and os.path.isfile(os.path.join(rec_dir, f"ep{e.get('id')}.js"))}
+    for ep in episodes:
+        ep["rec_id"] = by_key.get((ep.get("scenario"), ep.get("seed")))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--outputs", default=os.path.join(ROOT, "outputs"))
@@ -109,6 +119,8 @@ def main():
             sec = int(ep["start_s"] + float(e.get("t_s") or 0)) % 86400
             e["hour"] = sec // 3600
             e["time"] = f"{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}"
+
+    link_episode_recordings(episodes, a.outputs)
 
     data = {
         "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),

@@ -63,6 +63,13 @@
   .bx.bad { stroke: #ff3b3b; stroke-width: 3; }
   .ovt { font: 700 16px sans-serif; fill: #fff; paint-order: stroke; stroke: #c31d1d; stroke-width: 7px; }
   .live { color: #d33; font-weight: 700; font-size: 12px; }
+  .ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px 0; font-size: 13px; }
+  .ctl .lb { color: var(--ink-2); }
+  .ctl select { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: #fff; }
+  .ctl .rec { color: var(--ink-3); font-size: 12.5px; }
+  .ctl label { margin-left: auto; display: flex; align-items: center; gap: 4px; cursor: pointer; color: var(--ink-2); }
+  .ctl button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 12px; cursor: pointer; min-width: 72px; }
+  .ctl button.paused { background: var(--ink); border-color: var(--ink); color: #fff; }
   .feed { overflow: auto; height: 100%; }
   .feed .it { padding: 9px 2px; border-bottom: 1px solid var(--line); }
   .feed .it .l1 { display: flex; gap: 8px; align-items: center; }
@@ -149,6 +156,12 @@
   <div class="body">
     <div class="card">
       <h3>CCTV 영상 <span class="live">● 녹화 재생</span><span class="s">빨간 박스: 위반으로 판정된 차량·보행자 · 카메라를 누르면 오른쪽 기록이 해당 구역으로 바뀝니다</span></h3>
+      <div class="ctl">
+        <span class="lb">시나리오</span><select id="scnSel"></select>
+        <span class="rec" id="recName"></span>
+        <label><input type="checkbox" id="allObj" checked>전체 객체</label>
+        <button id="playBtn">일시정지</button>
+      </div>
       <div class="b"><div class="cams" id="cams"></div></div>
     </div>
     <div class="card">
@@ -233,30 +246,86 @@ const metaHtml = `<span>누적 위반 <b>${EV.length}건</b></span><span>갱신 
 $("#cMeta").innerHTML = metaHtml; $("#sMeta").innerHTML = metaHtml;
 
 /* ---------- CCTV ---------- */
-const R = DATA.recording, ORDER = ["N", "E", "W", "S"];
+const SCN = { normal: "정상", signal_violation: "신호위반", speeding: "과속", pedestrian_yield_violation: "보행자 보호의무",
+  jaywalking: "무단횡단", right_turn_violation: "우회전 위반", illegal_parking: "불법주정차", pedestrian_waiting: "대기 보행자", compound: "복합" };
+const DEFAULT_REC = DATA.recording, ORDER = ["N", "E", "W", "S"];
+let R = DEFAULT_REC;                                         // 지금 재생 중인 녹화
+Object.assign(st, { scn: "all", playing: true, allObj: true, recEp: null, loading: false });
 const ARM_OF = Object.fromEntries(Object.entries(DATA.cam_arm || {}).map(([c, a]) => [a, c]));
+const recDir = d => /^(\.\.\/|\/|[a-z]+:)/i.test(d) ? d : "../dashboard/" + d;   // 대시보드 media/ 는 리포트에서 본 경로로
+const scnOf = e => (EP[e.ep] || {}).scenario;
+const scnEv = () => EV.filter(e => st.scn === "all" || scnOf(e) === st.scn);
 $("#cams").innerHTML = ORDER.filter(z => ARM_OF[z]).map(z => `<div class="cam" data-z="${z}"><img data-cam="${ARM_OF[z]}" alt="">
   <svg data-ov="${ARM_OF[z]}" viewBox="0 0 640 480" preserveAspectRatio="xMidYMid slice"></svg><span class="tag">CAM${ARM_OF[z]} · ${ZN[z]} 접근로</span>
-  <span class="cnt">누적 위반 ${EV.filter(e => e.zone === z).length}건</span></div>`).join("");
+  <span class="cnt" data-cnt="${z}"></span></div>`).join("");
 $("#cams").querySelectorAll(".cam").forEach(c => c.onclick = () => { st.camZone = st.camZone === c.dataset.z ? null : c.dataset.z; render(); });
+
+/* 시나리오 선택: 회차별 녹화(dashboard/rec/ep<id>.js)를 <script> 로 불러온다 (file:// 에서도 동작) */
+const scnKeys = [...new Set(EP.map(e => e.scenario).filter(Boolean))].sort();
+$("#scnSel").innerHTML = `<option value="all">전체 시나리오 (${EP.length})</option>` +
+  scnKeys.map(k => `<option value="${k}">${SCN[k] || k} (${EP.filter(e => e.scenario === k).length})</option>`).join("");
+$("#scnSel").onchange = e => { st.scn = e.target.value; pickRec(); render(); };
+const REC_CACHE = {};
+window.REC_LOADED = (id, r) => { REC_CACHE[id] = r; if (st.recEp === id) useRec(id); };
+const recEps = () => EP.filter(e => e.rec_id != null && (st.scn === "all" || e.scenario === st.scn));
+function pickRec() {
+  const L = recEps();
+  if (st.scn === "all" && DEFAULT_REC) { st.recEp = null; R = DEFAULT_REC; st.frame = 0; recName(); return drawFrame(); }
+  if (!L.length) { st.recEp = null; R = DEFAULT_REC; st.frame = 0; recName(st.scn !== "all" ? "이 시나리오의 녹화가 없어 기본 녹화를 보여줍니다" : ""); return drawFrame(); }
+  loadEp((L.find(ep => EV.some(e => EP[e.ep] === ep)) || L[0]).rec_id);   // 위반이 기록된 회차부터
+}
+function loadEp(id) {
+  st.recEp = id;
+  if (REC_CACHE[id]) return useRec(id);
+  st.loading = true; recName("녹화 불러오는 중…");
+  const s = document.createElement("script"); s.src = `../dashboard/rec/ep${id}.js`;
+  s.onerror = () => { st.loading = false; recName(`녹화를 불러오지 못했습니다 (dashboard/rec/ep${id}.js)`); };
+  document.head.appendChild(s);
+}
+function useRec(id) { R = REC_CACHE[id]; st.loading = false; st.frame = 0; recName(); drawFrame(); }
+function recName(msg) {
+  let t = msg;
+  if (t == null) {
+    const L = recEps(), i = L.findIndex(e => e.rec_id === st.recEp), ep = L[i];
+    t = ep ? `${SCN[ep.scenario] || ep.scenario} #${ep.seed} 녹화${L.length > 1 ? ` (${i + 1}/${L.length}, 끝나면 다음 회차)` : ""}` : "";
+  }
+  $("#recName").textContent = t;
+}
+
+/* 전체 객체 · 재생/일시정지 */
+$("#allObj").onchange = e => { st.allObj = e.target.checked; drawFrame(); };
+$("#playBtn").onclick = () => { st.playing = !st.playing; $("#playBtn").textContent = st.playing ? "일시정지" : "재생"; $("#playBtn").classList.toggle("paused", !st.playing); };
+
 function drawFrame() {
   if (!R || st.page !== "cctv") return;
   const f = String(st.frame).padStart(6, "0"), fps = R.fps || 5, RB = R.rb;
-  document.querySelectorAll("#cams img").forEach(img => img.src = `${R.dir}/cam${img.dataset.cam}/${f}.jpg`);
+  document.querySelectorAll("#cams img").forEach(img => img.src = `${recDir(R.dir)}/cam${img.dataset.cam}/${f}.jpg`);
   if (!RB) return;
   document.querySelectorAll("#cams svg").forEach(svg => {
     const c = svg.dataset.ov, rows = (RB.tracks[c] || [])[st.frame] || [], ev = RB.events[c] || [];
     svg.innerHTML = rows.map(([tid, x0, y0, x1, y1]) => {
       const hit = ev.find(e => e.track_id === tid && st.frame >= e.frame_index && st.frame <= e.frame_index + 3 * fps);
       return hit ? `<rect class="bx bad" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/><text class="ovt" x="${x0}" y="${Math.max(18, y0 - 8)}">${TYPE[hit.type] ? TYPE[hit.type].label : ""}</text>`
-        : `<rect class="bx" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/>`;
+        : st.allObj ? `<rect class="bx" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/>` : "";
     }).join("");
   });
 }
-if (R) setInterval(() => { if (st.page === "cctv") { st.frame = (st.frame + 1) % R.n_frames; drawFrame(); } }, 1000 / (R.fps || 5));
+(function tick() {
+  if (R && st.page === "cctv" && st.playing && !st.loading) {
+    if (st.frame + 1 >= R.n_frames) {
+      const L = recEps(), i = L.findIndex(e => e.rec_id === st.recEp);
+      if (st.recEp != null && L.length > 1) { loadEp(L[(i + 1) % L.length].rec_id); return setTimeout(tick, 200); }
+      st.frame = 0;
+    } else st.frame++;
+    drawFrame();
+  }
+  setTimeout(tick, 1000 / ((R && R.fps) || 5));
+})();
 function drawFeed() {
-  const list = EV.filter(e => !st.camZone || e.zone === st.camZone).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.ts - a.ts);
-  $("#feedSub").textContent = `${st.camZone ? ZN[st.camZone] + " 접근로" : "전체"} · 최신순 ${list.length}건`;
+  const list = scnEv().filter(e => !st.camZone || e.zone === st.camZone).sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.ts - a.ts);
+  const sn = st.scn === "all" ? "" : `${SCN[st.scn] || st.scn} 시나리오 · `;
+  document.querySelectorAll("#cams [data-cnt]").forEach(s => s.textContent = `${st.scn === "all" ? "누적" : SCN[st.scn] || st.scn} 위반 ${scnEv().filter(e => e.zone === s.dataset.cnt).length}건`);
+  $("#feedSub").textContent = `${sn}${st.camZone ? ZN[st.camZone] + " 접근로" : "전체"} · 최신순 ${list.length}건`;
   $("#feed").innerHTML = list.map(e => `<div class="it"><div class="l1"><span class="sw" style="background:${TYPE[e.type].color}"></span><b>${TYPE[e.type].label}</b>
     <span style="color:var(--ink-2)">${ZN[e.zone] || e.zone} · ${e.type === "jaywalking" ? "보행자" : "차량"}</span><span class="d">${md(e.date)} (${wd(e.date)}) ${e.time ? e.time.slice(0, 5) : ""}</span></div>
     <div class="l2" title="${esc(e.reason || "")}">${esc(e.reason || "")}</div></div>`).join("") || `<div style="color:var(--ink-3);padding:10px 0">기록이 없습니다.</div>`;
@@ -352,6 +421,7 @@ function render() {
   if (st.page === "stats") { drawChips(); drawChart(); drawTable(); drawZones(); }
 }
 addEventListener("resize", render);
+pickRec();
 const h0 = location.hash.slice(1); go(["cctv", "stats"].includes(h0) ? h0 : "home");
 </script>
 </body>
