@@ -1,0 +1,123 @@
+"""교차로 교통안전 진단 리포트 생성기.
+
+CCTV 가 자동으로 판정한 위반 이벤트를 접근로(구역)별로 누적해서
+"어느 구역에서 어떤 위반이 반복되는지"와 검토해 볼 만한 대책을 한 화면에 정리한다.
+대책을 결정하지는 않는다. 판단 근거(건수·비중·검출 신뢰도)만 제공한다.
+
+데이터는 build_dashboard.py 와 같다.
+  --source observed (기본): outputs/eval/**/score.json 의 rule_based 판정
+  --source gt            : outputs/ 아래 live_*.json 의 시뮬레이터 정답
+outputs/eval 이 없는 PC 에서는 outputs/dashboard/index.html 에 들어 있는 데이터를 대신 쓴다.
+
+사용: python evaluation/build_report.py [--outputs outputs] [--source observed|gt] [--open]
+결과: outputs/report/index.html
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import webbrowser
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_dashboard import CAM_ARM, ROOT, collect, collect_observed, find_recording  # noqa: E402
+
+TEMPLATE = os.path.join(ROOT, "evaluation", "report_template.html")
+
+
+def _dashboard_data(outputs: str):
+    path = os.path.join(outputs, "dashboard", "index.html")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        html = f.read()
+    i = html.find('{"generated_at"')
+    if i < 0:
+        return None
+    d, _ = json.JSONDecoder().raw_decode(html[i:])
+    return d
+
+
+def from_dashboard_html(outputs: str):
+    """outputs/dashboard/index.html 에 박혀 있는 집계 데이터를 꺼낸다 (outputs/eval 이 없을 때)."""
+    d = _dashboard_data(outputs)
+    if not d:
+        return None
+    return d.get("episodes") or [], d.get("events") or [], d.get("source", "observed"), d.get("generated_at")
+
+
+def recording_for_report(outputs: str):
+    """CCTV 타일에 재생할 녹화. 대시보드가 묶어 둔 media/ 를 우선 쓰고, 없으면 outputs/eval 원본을 참조한다.
+
+    리포트(outputs/report/)에서 본 상대 경로로 바꾸고, 크기를 줄이려고 정답 박스(boxes)는 뺀다.
+    """
+    d = _dashboard_data(outputs) or {}
+    rec = d.get("recording")
+    if rec and os.path.isdir(os.path.join(outputs, "dashboard", rec.get("dir", ""))):
+        rec = dict(rec, dir="../dashboard/" + rec["dir"])
+    else:
+        rec = find_recording(outputs)
+        if rec:
+            rec["dir"] = os.path.relpath(os.path.join(outputs, rec["source"]),
+                                         os.path.join(outputs, "report")).replace(os.sep, "/")
+    if rec:
+        rec.pop("boxes", None)
+    return rec
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--outputs", default=os.path.join(ROOT, "outputs"))
+    ap.add_argument("--source", choices=("observed", "gt"), default="observed")
+    ap.add_argument("--open", action="store_true")
+    ap.add_argument("--start", default="2026-12-01", help="데이터 통계용 가상 날짜의 시작일 (YYYY-MM-DD)")
+    ap.add_argument("--days", type=int, default=7, help="분석 회차를 며칠에 나눠 배정할지")
+    a = ap.parse_args()
+
+    origin = "outputs/eval (rule_based 판정)" if a.source == "observed" else "live_*.json (시뮬레이터 정답)"
+    episodes, events = (collect_observed if a.source == "observed" else collect)(a.outputs)
+    source, data_time = a.source, None
+    if not episodes and a.source == "observed":
+        fb = from_dashboard_html(a.outputs)
+        if fb:
+            episodes, events, source, data_time = fb
+            origin = "outputs/dashboard/index.html 에 저장된 집계"
+            print("[info] outputs/eval 이 없어 대시보드에 저장된 데이터를 사용합니다.")
+
+    # 시뮬레이션 회차에는 실제 날짜가 없으므로, 기록 순서대로 --days 일에 고르게 나눠 가상 날짜를 붙인다.
+    order = sorted(range(len(episodes)), key=lambda i: episodes[i].get("ts", 0))
+    start = dt.date.fromisoformat(a.start)
+    days = max(1, a.days)
+    for rank, i in enumerate(order):
+        episodes[i]["date"] = (start + dt.timedelta(days=rank * days // max(1, len(order)))).isoformat()
+    for e in events:
+        if 0 <= e.get("ep", -1) < len(episodes):
+            e["date"] = episodes[e["ep"]]["date"]
+
+    data = {
+        "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "data_time": data_time,
+        "source": source,
+        "origin": origin,
+        "episodes": episodes,
+        "events": events,
+        "cam_arm": {str(k): v for k, v in CAM_ARM.items()},
+        "recording": recording_for_report(a.outputs),
+        "dates": {"start": a.start, "days": days},
+    }
+    with open(TEMPLATE, encoding="utf-8") as f:
+        html = f.read().replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False))
+    out_dir = os.path.join(a.outputs, "report")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, "index.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    print(f"episodes={len(episodes)} events={len(events)} -> {out}")
+    if a.open:
+        webbrowser.open("file:///" + os.path.abspath(out).replace(os.sep, "/"))
+
+
+if __name__ == "__main__":
+    main()
